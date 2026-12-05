@@ -417,7 +417,16 @@ jobs:
       - name: pytest backend/tests/integration
         run: |
           cd "$PROJECT_DIR"
-          uv run pytest backend/tests/integration -q
+          set +e
+          uv run pytest backend/tests/integration -q > integration.log 2>&1
+          status=$?
+          tail -80 integration.log
+          if [ "$status" -ne 0 ]; then
+            tail -30 integration.log | while IFS= read -r line; do
+              echo "::error title=Integration::$line"
+            done
+          fi
+          exit "$status"
 
   orchestrator:
     # 82 test files — the single heaviest shard of the suite. Split from
