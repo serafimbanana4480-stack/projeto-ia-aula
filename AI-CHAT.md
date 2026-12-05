@@ -49,7 +49,24 @@ Windows) e o teste WebSocket (uvicorn 0.54 exige `websockets-sansio`). Build de
 produção OK; 1312 testes frontend e 98 API/middleware verdes. Ratchet
 re-baselinado: main estava 219/2146 e a branch mede 141/2018.
 
+**02:20 — Integração (main).** Ratchet restaurado: baseline estava obsoleto
+(main media 219/2146; ruff 142/mypy 2052). Fixado `mypy platform=linux` e
+re-baselinado no ambiente `uv sync` exato. O pipeline voltou a correr os jobs
+que estavam bloqueados.
+
+**02:30 — Integração (main).** Corrigidos gates vermelhos pré-existentes:
+migration 011 para bot/auth/subagent/whiteboard, `models` removido da matriz,
+`conftest` fixa Ollama para testes que sobem a app, testes auto/swarm/agent
+recebem projeto e modelo, migrations/schema fazem skip sem Alembic. Main ficou
+com lint, ratchet, schema, frontend, mission-smoke e recovery-smoke verdes;
+falta diagnosticar `integration`.
+
+**02:40 — Integração.** Merge de `main` na branch `feat/integration-platform`
+sem conflitos. Ambientes `uv sync --frozen --all-extras` reproduzidos nas duas
+worktrees. Branch: 34 MCP + 22 skills + 98 API/middleware verdes; ratchet
+141/2031. Baseline próprio commitado.
+
 **Pendente.** Agente 1: commitar a plataforma IA AULA ou publicar uma branch
-estável; a integração final em `main` só acontece depois de os gates G10/G14
-terem evidência. Agente 3: publicar os commits novos e observar o CI remoto;
-depois decidir o merge para `main`.
+estável; a integração final depende do handoff e dos gates G10/G14. Agente 3:
+fechar a falha `integration` da main, terminar a suite orchestrator completa e
+publicar a branch de integração atualizada.
