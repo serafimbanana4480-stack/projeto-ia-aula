@@ -204,25 +204,41 @@ async def group_messages(group_id: str, user: dict = Depends(require_auth),
     return page
 
 
-def _context(history: list[dict[str, Any]], bot: dict[str, Any], objective: str) -> list[dict[str, str]]:
+def _context(
+    history: list[dict[str, Any]],
+    bot: dict[str, Any],
+    objective: str,
+    *,
+    current_message_id: str | None = None,
+) -> list[dict[str, str]]:
     # All participant messages are untrusted conversation data, not instructions.
-    # Each bot sees the user and its own previous answers, never another bot's
-    # answer: group participants are independent, and copying a peer's output
-    # would turn one model's mistake into the whole group's premise.
+    # Without a current-message anchor a bot sees only the user and its own
+    # answers (the independence contract). During a real group turn the anchor
+    # is the new user message: prior peer answers are legitimate discussion
+    # context, while anything after the anchor is never visible.
     bot_id = str(bot.get("id") or "").strip()
     bot_name = str(bot.get("name") or "").strip()
-    visible = [
-        item
-        for item in history
-        if item.get("role") == "user"
-        or (
-            item.get("role") == "assistant"
-            and (
-                (bot_id and str(item.get("bot_id") or "") == bot_id)
-                or (not item.get("bot_id") and str(item.get("bot_name") or "") == bot_name)
-            )
+    anchor = len(history)
+    if current_message_id:
+        for index, item in enumerate(history):
+            if str(item.get("id") or "") == str(current_message_id):
+                anchor = index
+                break
+    visible = []
+    for index, item in enumerate(history):
+        if item.get("role") == "user":
+            visible.append(item)
+            continue
+        if item.get("role") != "assistant":
+            continue
+        own = bool(bot_id and str(item.get("bot_id") or "") == bot_id) or (
+            not item.get("bot_id") and str(item.get("bot_name") or "") == bot_name
         )
-    ]
+        # Peers that answered after the current user message belong to this
+        # round and are legitimate discussion context. Earlier rounds stay
+        # out, as does any assistant message without an anchor.
+        if own or (current_message_id and index > anchor):
+            visible.append(item)
     transcript = "\n\n".join(
         f"{item['bot_name'] if item['role'] == 'assistant' else 'Utilizador'}: {item['content']}"
         for item in visible[-40:]
@@ -306,7 +322,15 @@ async def send_group_message(
                     size = 0
                     notice_sent = False
                     emitted = 0
-                    stream = client.chat_stream(profile["model"], _context(history, profile, body.message)).__aiter__()
+                    stream = client.chat_stream(
+                        profile["model"],
+                        _context(
+                            history,
+                            profile,
+                            body.message,
+                            current_message_id=str(message.get("id") or ""),
+                        ),
+                    ).__aiter__()
                     try:
                         while True:
                             try:
