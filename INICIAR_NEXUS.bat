@@ -56,19 +56,19 @@ exit /b 1
 :seguir
 echo.
 
-echo [5/6] Arrancar o frontend (localhost:3000)...
-start "NEXUS Frontend" cmd /k "cd /d %IDE%\frontend && set NEXT_PUBLIC_API_URL=http://127.0.0.1:8000&& pnpm run dev"
+echo [5/6] Arrancar o frontend (127.0.0.1:3000)...
+start "NEXUS Frontend" /D "%IDE%\frontend" cmd /k "set NEXT_PUBLIC_API_URL=http://127.0.0.1:8000&& node.exe node_modules/next/dist/bin/next dev --turbopack --hostname 127.0.0.1 --port 3000"
 timeout /t 15 /nobreak >nul
 echo       ok
 echo.
 
 echo [6/6] Abrir o browser...
-start "" "http://localhost:3000"
+start "" "http://127.0.0.1:3000"
 echo.
 echo ==========================================================
 echo   NEXUS a correr.
 echo     backend  -> http://127.0.0.1:8000  (janela "NEXUS Backend")
-echo     frontend -> http://localhost:3000  (janela "NEXUS Frontend")
+echo     frontend -> http://127.0.0.1:3000  (janela "NEXUS Frontend")
 echo   Para parar: fecha as duas janelas.
 echo ==========================================================
 pause

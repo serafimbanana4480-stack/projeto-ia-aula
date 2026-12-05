@@ -19,11 +19,29 @@ Available models (as of 2026-06-19):
 from __future__ import annotations
 
 import logging
+from hashlib import sha256
+from uuid import uuid4
 
 from backend.llm.openai_provider import OpenAIProvider, _system_verify_context
 from backend.observability.advanced_logging import get_structured_logger
 
 logger = logging.getLogger(__name__)
+
+CONSOLE_GO_API = "https://opencode.ai/inference/go"
+CONSOLE_GO_CHAT_BASE = f"{CONSOLE_GO_API}/openai/v1"
+
+
+def opencode_go_catalog_url(base_url: str) -> str:
+    root = base_url.rstrip("/")
+    if root == CONSOLE_GO_CHAT_BASE:
+        return f"{CONSOLE_GO_API}/v1/models"
+    return f"{root}/models"
+
+
+def opencode_go_usage_url(base_url: str) -> str | None:
+    if base_url.rstrip("/") == CONSOLE_GO_CHAT_BASE:
+        return f"{CONSOLE_GO_API}/v1/usage"
+    return None
 
 
 class OpenCodeGoProvider:
@@ -89,6 +107,21 @@ class OpenCodeGoProvider:
     }
 
     DEFAULT_MODEL = "minimax-m3"
+    CONSOLE_MODEL_ALIASES = {
+        "deepseek-v4-flash": "deepseek-v4.1-flash",
+        "minimax-m2.5": "minimax-m3",
+        "minimax-m2.7": "minimax-m3",
+        "kimi-k2.5": "kimi-k3",
+        "kimi-k2.6": "kimi-k3",
+        "kimi-k2.7-code": "kimi-k3",
+        "glm-5": "glm-5.3",
+        "glm-5.1": "glm-5.3",
+        "glm-5.2": "glm-5.3",
+        "mimo-v2.5": "mimo-v2.6-flash",
+        "mimo-v2.5-pro": "mimo-v2.6-pro",
+        "mimo-v2-pro": "mimo-v2.6-pro",
+        "qwen3.7-max": "qwen3.8-max",
+    }
 
     def __init__(
         self,
@@ -102,6 +135,19 @@ class OpenCodeGoProvider:
             api_key=self._api_key,
         )
         logger.info("OpenCodeGoProvider initialised at %s", self._base_url)
+
+    def _chat_headers(self, session_id: object) -> dict[str, str]:
+        if self._base_url != CONSOLE_GO_CHAT_BASE:
+            return {}
+        session = (
+            sha256(session_id.encode()).hexdigest()
+            if isinstance(session_id, str) and session_id
+            else uuid4().hex
+        )
+        return {
+            "User-Agent": "nexus-ide/0.1",
+            "x-opencode-session": "ses_" + session[:32],
+        }
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -123,6 +169,14 @@ class OpenCodeGoProvider:
 
     def list_models(self) -> list[str]:
         """Return the catalog of models offered by OpenCode Go."""
+        if self._base_url == CONSOLE_GO_CHAT_BASE:
+            from backend.llm.model_catalog import load_validated_models
+
+            live_catalog = load_validated_models(self.provider_name)
+            if live_catalog:
+                return [model.id for model in live_catalog]
+            models = (self.CONSOLE_MODEL_ALIASES.get(model, model) for model in self.MODELS)
+            return list(dict.fromkeys(models))
         return list(self.MODELS)
 
     def resolve_model(self, model: str) -> str:
@@ -138,18 +192,18 @@ class OpenCodeGoProvider:
         """
         if not model:
             return self.DEFAULT_MODEL
-        if model in self.MODELS:
-            return model
-        alias = self.MODEL_ALIASES.get(model)
-        if alias:
-            if alias != model:
+        resolved = self.MODEL_ALIASES.get(model, model)
+        aliases = self.CONSOLE_MODEL_ALIASES if self._base_url == CONSOLE_GO_CHAT_BASE else {}
+        resolved = aliases.get(resolved, resolved)
+        if resolved in self.MODELS or resolved in aliases.values() or resolved in self.list_models():
+            if resolved != model:
                 logger.warning(
                     "OpenCode Go: model '%s' is not served by this provider; "
                     "using the declared alias '%s'",
                     model,
-                    alias,
+                    resolved,
                 )
-            return alias
+            return resolved
         raise ValueError(
             f"Unknown OpenCode Go model '{model}'. Known models: "
             f"{', '.join(self.MODELS)}. Declare an alias in "
@@ -175,6 +229,9 @@ class OpenCodeGoProvider:
                 "model": resolved,
             },
         )
+        headers = self._chat_headers(kwargs.pop("session_id", None))
+        if headers:
+            kwargs["request_headers"] = headers
         async for token in self._client.chat_stream(resolved, messages, options=options, **kwargs):
             yield token
 
@@ -188,21 +245,24 @@ class OpenCodeGoProvider:
     ) -> str:
         """Return a non-streaming chat completion from OpenCode Go."""
         resolved = self.resolve_model(model)
+        headers = self._chat_headers(kwargs.pop("session_id", None))
+        if headers:
+            kwargs["request_headers"] = headers
         return await self._client.chat_complete(resolved, messages, options=options, **kwargs)
 
     async def health_check(self) -> bool:
-        """Hit the models endpoint to verify connectivity + auth."""
+        """Check authenticated Go usage or probe the configured legacy server."""
         try:
             import httpx
 
             headers = {"Authorization": "Bearer " + str(self._api_key)} if self._api_key else {}
+            url = opencode_go_usage_url(self._base_url) or opencode_go_catalog_url(self._base_url)
             async with httpx.AsyncClient(
-                base_url=self._base_url,
                 headers=headers,
                 timeout=5.0,
                 verify=_system_verify_context(),
             ) as c:
-                resp = await c.get("/models")
+                resp = await c.get(url)
                 return resp.status_code == 200
         except Exception as exc:  # pragma: no cover - best-effort
             logger.debug("OpenCode Go health check failed: %s", exc)

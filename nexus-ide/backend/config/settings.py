@@ -289,6 +289,19 @@ class Settings(BaseSettings):
     # Environment
     environment: str = Field(default="development")
 
+    # Development default user seeded into an empty database. pydantic-settings
+    # reads `.env` into these fields but does not export anything to
+    # os.environ, and ``persistence/db.py`` used to read os.environ only — so a
+    # NEXUS_DEFAULT_* pair documented in `.env` never seeded an account and the
+    # login page's prefilled credentials were rejected. Declaring the pair here
+    # gives the seeder a single source that actually sees `.env`.
+    default_user_email: str = Field(
+        default="", validation_alias="NEXUS_DEFAULT_EMAIL", repr=False
+    )
+    default_user_password: str = Field(
+        default="", validation_alias="NEXUS_DEFAULT_PASSWORD", repr=False
+    )
+
     # LLM Provider selection
     # Runtime execution is fail-closed: only validated zero-cost models are
     # eligible unless an operator explicitly disables this guard.

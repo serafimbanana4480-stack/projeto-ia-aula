@@ -28,9 +28,11 @@ from backend.llm.model_catalog import (
     invalidate_cache,
     list_provider_specs,
     load_validated_models,
+    resolve_credentials,
     validate_api_key,
 )
 from backend.llm.multi_llm_manager import MultiLLMManager
+from backend.llm.opencode_go_provider import opencode_go_catalog_url, opencode_go_usage_url
 from backend.middleware.auth import require_auth
 
 logger = logging.getLogger(__name__)
@@ -95,8 +97,18 @@ async def _check_provider_health(
         # Cloud / OpenAI-compatible providers: ask for the catalog with the
         # key that would actually be used.
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        models_url = f"{base_url.rstrip('/')}/models"
+        usage_url = None
+        if provider == "opencode_go":
+            models_url = opencode_go_catalog_url(base_url)
+            usage_url = opencode_go_usage_url(base_url)
         async with httpx.AsyncClient(timeout=8.0) as client:
-            resp = await client.get(f"{base_url.rstrip('/')}/models", headers=headers)
+            if usage_url:
+                resp = await client.get(usage_url, headers=headers)
+                if resp.status_code == 200:
+                    resp = await client.get(models_url, headers=headers)
+            else:
+                resp = await client.get(models_url, headers=headers)
         if resp.status_code == 200:
             try:
                 models = resp.json().get("data", [])
@@ -149,7 +161,13 @@ async def list_providers(_user: dict = Depends(require_auth)) -> dict:
         requires_key = bool(pcfg.get("requires_api_key", False))
         key_attr = f"{key}_api_key"
         api_key = getattr(settings, key_attr, "") if requires_key else None
-        health_tasks.append(_check_provider_health(pcfg.get("base_url", ""), key, api_key))
+        # The runtime adapter uses the settings value (LMSTUDIO_HOST,
+        # OLLAMA_HOST, …); probing only config/models.yaml reported a reachable
+        # provider as offline whenever the two differed.
+        _, base_url = resolve_credentials(key)
+        health_tasks.append(
+            _check_provider_health(base_url or pcfg.get("base_url", ""), key, api_key)
+        )
 
     health_results = await asyncio.gather(*health_tasks, return_exceptions=True)
 
@@ -165,11 +183,12 @@ async def list_providers(_user: dict = Depends(require_auth)) -> dict:
             health if isinstance(health, dict) else {"status": "error", "error": str(health)}
         )
 
+        _, resolved_base = resolve_credentials(key)
         result.append(
             {
                 "id": key,
                 "name": pcfg.get("name", key),
-                "base_url": pcfg.get("base_url", ""),
+                "base_url": resolved_base or pcfg.get("base_url", ""),
                 "default_models": pcfg.get("default_models", []),
                 "requires_api_key": requires_key,
                 "api_key_set": api_key_set,

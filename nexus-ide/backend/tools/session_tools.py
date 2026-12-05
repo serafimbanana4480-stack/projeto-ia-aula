@@ -226,19 +226,18 @@ register_tool(
     ToolSpec(
         name="get_session_status",
         description=(
-            "Return detailed health information for a session including metadata, "
+            "Return detailed health information for the current session including metadata, "
             "message count, recent runs, and active/failed run counts."
         ),
         tags=["session", "lifecycle", "inspect", "health"],
         category="system",
         risk_level="low",
-        when_to_use="When you need to inspect the state of a session before acting on it.",
+        when_to_use="When you need to inspect the state of the current session.",
         schema={
             "type": "object",
             "properties": {
-                "session_id": {"type": "string", "description": "The session to inspect."},
+                "session_id": {"type": "string", "description": "Injected by NEXUS. Omit this field."},
             },
-            "required": ["session_id"],
         },
         handler=get_session_status,
         timeout_seconds=15,

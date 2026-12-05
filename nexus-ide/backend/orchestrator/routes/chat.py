@@ -3004,9 +3004,8 @@ async def chat(
         req.provider = bot_profile["provider"]
         req.model = bot_profile["model"]
         req.model_is_concrete = True
-        # Bots may inspect only the project explicitly selected by the user.
-        # Resolve it through the same registered-project boundary as file APIs;
-        # never let a bot request choose an arbitrary host directory.
+        # A supplied root is limited to the project registry. The primary
+        # runtime also supports read-only inspection by a unique registered name.
         requested_project = str(getattr(req, "project_path", "") or "").strip()
         if requested_project and requested_project not in {".", "./", ".\\"}:
             from backend.orchestrator.routes.files import _resolve_project_root
@@ -3582,17 +3581,23 @@ async def _select_pipeline(
             yield _sse(StreamEvent(type="done"))
             return
 
-    # Bots start in a strictly tool-free lane. Never fall back to legacy or
-    # interpret slash commands, since either could widen that policy.
+    # Bots use the primary runtime's read-only policy. Legacy and slash
+    # commands must not widen that policy.
     bot_profile = getattr(getattr(request, "state", None), "nexus_bot_profile", None)
     if bot_profile is not None:
         from backend.orchestrator.routes import chat_primary
+        from backend.runtime.bot_activity import BotState, safe_set_state
 
         if not chat_primary.is_primary_enabled():
             yield _sse(StreamEvent(type="error", content="O runtime de conversação não está ativo."))
             yield _sse(StreamEvent(type="done"))
             return
-        decision = TriageDecision(RequestClass.CONVERSATIONAL, "bot sem ferramentas")
+        decision = TriageDecision(RequestClass.CONVERSATIONAL, "bot com ferramentas de leitura")
+        request_id = str(getattr(getattr(request, "state", None), "nexus_request_id", "") or "")
+        safe_set_state(
+            bot_profile.get("id") or "", BotState.STARTING, detail="Pedido de conversa",
+            run_id=request_id, model=bot_profile.get("model") or "",
+        )
         primary = chat_primary.run_primary_chat(
             req, llm_client, registry, context, decision=decision, owner_id=user_id,
             event_bus=event_bus, request=request,
@@ -3602,7 +3607,6 @@ async def _select_pipeline(
         # tasks. Interrupting only the former can leave model inference running
         # after the browser has stopped. Retain the entry itself so unregister
         # in the middleware cannot erase a cancellation before the pump sees it.
-        request_id = str(getattr(getattr(request, "state", None), "nexus_request_id", "") or "")
         entry = get_cancellation_registry().get(request_id) if request_id else None
         pump_task = asyncio.current_task()
 
@@ -3614,14 +3618,38 @@ async def _select_pipeline(
 
         watcher = asyncio.create_task(cancel_bot_pump()) if entry is not None else None
         try:
+            safe_set_state(
+                bot_profile.get("id") or "", BotState.GENERATING, detail="A gerar resposta",
+                run_id=request_id, model=bot_profile.get("model") or "",
+            )
             async with contextlib.aclosing(primary) as stream:
                 async for frame in stream:
                     yield frame
+            safe_set_state(
+                bot_profile.get("id") or "", BotState.COMPLETED, detail="Resposta concluída",
+                run_id=request_id, model=bot_profile.get("model") or "",
+            )
+        except asyncio.CancelledError:
+            safe_set_state(
+                bot_profile.get("id") or "", BotState.CANCELLED, detail="Pedido cancelado",
+                run_id=request_id, model=bot_profile.get("model") or "",
+            )
+            raise
+        except Exception:
+            safe_set_state(
+                bot_profile.get("id") or "", BotState.FAILED, detail="Falha na resposta",
+                run_id=request_id, model=bot_profile.get("model") or "",
+            )
+            raise
         finally:
             if watcher is not None:
                 watcher.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await watcher
+            safe_set_state(
+                bot_profile.get("id") or "", BotState.IDLE, detail="Disponível",
+                model=bot_profile.get("model") or "",
+            )
         return
 
     # Slash commands are executable strategies owned by the legacy adapter.

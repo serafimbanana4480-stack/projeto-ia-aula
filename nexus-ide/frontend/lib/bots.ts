@@ -16,6 +16,37 @@ export interface Bot {
 
 export type BotSettings = Pick<Bot, "name" | "description" | "instructions" | "provider" | "model">;
 
+export interface BotActivityEvent {
+  state: string;
+  detail: string;
+  run_id: string;
+  task_id: string;
+  at: string;
+}
+
+export interface BotActivity {
+  id: string;
+  name: string;
+  state: string;
+  previous: string;
+  detail: string;
+  run_id: string;
+  task_id: string;
+  model: string;
+  since: string | null;
+  updated_at: string | null;
+  events: BotActivityEvent[];
+}
+
+export interface GovernorSnapshot {
+  profile: string;
+  local_only: boolean;
+  global_limit: number;
+  active: number;
+  waiting: number;
+  providers: Record<string, { limit: number; active: number; waiting: number; local: boolean }>;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await authenticatedFetch(apiUrl(path), init);
   if (!response.ok) {
@@ -48,4 +79,8 @@ export async function updateBot(id: string, changes: Partial<BotSettings & Pick<
 
 export async function removeBot(id: string): Promise<void> {
   await request<void>(`/api/bots/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export async function getBotActivity(): Promise<{ bots: BotActivity[]; governor: GovernorSnapshot }> {
+  return request<{ bots: BotActivity[]; governor: GovernorSnapshot }>("/api/bots/activity");
 }

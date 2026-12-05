@@ -1,0 +1,22 @@
+# Keep local credentials and developer overrides out of the build context/image.
+.env
+.env.*
+
+# Reinstall platform-specific dependencies inside the Linux image.
+node_modules
+
+# Exclude local build and test output.
+.next
+.next-*
+out
+coverage
+playwright-report
+test-results
+test-results-*
+*.log
+tsconfig.tsbuildinfo
+
+# Repository and editor metadata.
+.git
+.vscode
+.idea

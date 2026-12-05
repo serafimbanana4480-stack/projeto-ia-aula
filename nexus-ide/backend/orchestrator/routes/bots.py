@@ -10,6 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from backend.llm.model_catalog import PROVIDER_SPECS
 from backend.middleware.auth import require_auth
 from backend.persistence import bots
+from backend.runtime.bot_activity import events as bot_events
+from backend.runtime.bot_activity import get_state as bot_state
+from backend.runtime.resource_governor import get_governor
 
 router = APIRouter(prefix="/bots", tags=["bots"])
 
@@ -63,6 +66,30 @@ async def list_bot_profiles(user: dict = Depends(require_auth)) -> dict[str, Any
 @router.post("", status_code=201)
 async def create_bot_profile(body: BotFields, user: dict = Depends(require_auth)) -> dict[str, Any]:
     return bots.create_bot(_owner(user), body.model_dump())
+
+
+@router.get("/activity")
+async def list_bot_activity(user: dict = Depends(require_auth)) -> dict[str, Any]:
+    """Current runtime state per bot plus the effective concurrency governor.
+
+    The state is process-local and honest: after a restart every bot is IDLE
+    until a real turn starts, and a missing entry is reported as IDLE, never as
+    a fabricated animation.
+    """
+    owner = _owner(user)
+    items = bots.list_bots(owner)
+    return {
+        "bots": [
+            {
+                "id": bot["id"],
+                "name": bot["name"],
+                **bot_state(bot["id"]),
+                "events": bot_events(bot["id"]),
+            }
+            for bot in items
+        ],
+        "governor": get_governor().snapshot(),
+    }
 
 
 @router.get("/{bot_id}")

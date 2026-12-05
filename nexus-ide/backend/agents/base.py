@@ -204,7 +204,9 @@ class AgentAction(StrEnum):
     SEARCH_WEB = "search_web"
     FETCH_URL = "fetch_url"
     READ_FILE = "read_file"
+    READ_MULTIPLE_FILES = "read_multiple_files"
     WRITE_FILE = "write_file"
+    EDIT_FILE = "edit_file"
     WRITE_FILE_ABSOLUTE = "write_file_absolute"
     READ_FILE_ABSOLUTE = "read_file_absolute"
     LIST_DIR = "list_dir"
@@ -212,6 +214,7 @@ class AgentAction(StrEnum):
     EXECUTE_CODE = "execute_code"
     CONSULT_AGENT = "consult_agent"
     SEARCH_CODEBASE = "search_codebase"
+    SEARCH_IN_FILES = "search_in_files"
     SEARCH_SYMBOLS = "search_symbols"
     INDEX_SYMBOLS = "index_symbols"
     READ_DOCS = "read_docs"
@@ -1273,27 +1276,20 @@ class AgentBase(ABC):
         if not messages:
             return messages, 0
 
-        system_msg, rest = messages[0], list(messages[1:])
-        system_tokens = count_tokens(str(system_msg), self.model_key)
+        system_msg, *rest = messages
+        tokenizer = model_id or self.model_key
+        system_tokens = count_tokens(str(system_msg), tokenizer)
         limit = get_context_limit(self.model_key, model_id=model_id)
-
-        def _fits(candidate: list[Any]) -> tuple[bool, int]:
-            history_tokens = sum(count_tokens(str(m), self.model_key) for m in candidate)
-            total = system_tokens + history_tokens
-            return total + output_reserve <= limit, total
-
-        ok, total = _fits(rest)
-        if ok:
-            return [system_msg, *rest], total
-
+        sizes = [count_tokens(str(message), tokenizer) for message in rest]
+        total = system_tokens + sum(sizes)
         dropped = 0
         # Always retain the final message: it is the actual request. Evict
         # from the front, which is the oldest and least relevant context.
-        while len(rest) > 1:
-            rest.pop(0)
+        while total + output_reserve > limit and dropped < len(rest) - 1:
+            total -= sizes[dropped]
             dropped += 1
-            ok, total = _fits(rest)
-            if ok:
+        if total + output_reserve <= limit:
+            if dropped:
                 logger.warning(
                     "[%s] context over budget: dropped %d oldest message(s) to fit "
                     "(%d input + %d reserve <= %d)",
@@ -1303,17 +1299,17 @@ class AgentBase(ABC):
                     output_reserve,
                     limit,
                 )
-                return [system_msg, *rest], total
+            return [system_msg, *rest[dropped:]], total
 
         # Nothing left to evict. Surface the real cause instead of masking it.
         validate_total_budget(
             system_tokens=system_tokens,
-            history_tokens=sum(count_tokens(str(m), self.model_key) for m in rest),
+            history_tokens=total - system_tokens,
             model_tier=self.model_key,
             output_reserve=output_reserve,
             model_id=model_id,
         )
-        return [system_msg, *rest], total
+        return [system_msg, *rest[dropped:]], total
 
     async def stream_llm(
         self,
@@ -1331,6 +1327,8 @@ class AgentBase(ABC):
         # Respect the selected model's full output budget. The previous global
         # 4096-token cap silently cut deep/architectural work short.
         max_tokens = model_cfg.get("max_tokens", 2048)
+        if max_output := request.context.get("_max_output_tokens"):
+            max_tokens = min(max_tokens, int(max_output))
         options: dict[str, Any] = {
             "temperature": temperature
             if temperature is not None
@@ -1370,39 +1368,6 @@ class AgentBase(ABC):
                 options["tool_choice"] = "auto"
 
         messages = await self.abuild_messages(request, context)
-
-        # The concrete model this run will actually call. It differs from the
-        # tier whenever the user pinned a specific model (or a fallback is in
-        # play), and the two can advertise very different context windows. The
-        # budget below is computed against the model, not just the tier.
-        model_id: str | None = self._budget_model_id(request)
-
-        # Validate total token budget before sending to LLM.
-        #
-        # ``max_tokens`` is an output *ceiling*, not a slice that must be
-        # carved out of the window up front.  Reserving it verbatim is what
-        # made the coder tier unusable: an 8 192 reserve against a 16 384
-        # window left 8 192 for a ~9 800-token system prompt, so the agent
-        # failed identically on every request including an empty one.
-        output_reserve = resolve_output_reserve(self.model_key, max_tokens, model_id=model_id)
-        messages, total_input = self._fit_messages_to_budget(
-            messages, output_reserve, model_id=model_id
-        )
-
-        # Never ask for more output than the window can still accommodate.
-        effective_max_tokens = max(
-            256, min(max_tokens, get_context_limit(self.model_key, model_id=model_id) - total_input)
-        )
-        if effective_max_tokens != max_tokens:
-            logger.info(
-                "[%s] output budget reduced %d -> %d to fit the remaining window",
-                self.name,
-                max_tokens,
-                effective_max_tokens,
-            )
-            options["num_predict"] = effective_max_tokens
-            options["max_tokens"] = effective_max_tokens
-            options["max_output_tokens"] = effective_max_tokens
 
         # Try primary model, then fallback
         fallback_id = model_cfg.get("fallback_id")
@@ -1455,6 +1420,31 @@ class AgentBase(ABC):
         last_error: Exception | None = None
         for attempt_idx, model_id in enumerate(models_to_try):
             collector = get_metrics_collector()
+            attempt_options = dict(options)
+            tool_tax = count_tokens(str(attempt_options["tools"]), model_id) if "tools" in attempt_options else 0
+            output_reserve = resolve_output_reserve(self.model_key, max_tokens, model_id=model_id)
+            try:
+                fitted_messages, total_input = self._fit_messages_to_budget(
+                    messages, output_reserve + tool_tax, model_id=model_id,
+                )
+            except ContextOverflowError:
+                if not tool_tax:
+                    raise
+                # The text tool contract remains in the system prompt and uses
+                # the same execution policy. Smaller models can omit the duplicate schemas.
+                attempt_options.pop("tools", None)
+                attempt_options.pop("tool_choice", None)
+                tool_tax = 0
+                fitted_messages, total_input = self._fit_messages_to_budget(
+                    messages, output_reserve, model_id=model_id,
+                )
+            effective_max_tokens = min(
+                max_tokens, get_context_limit(self.model_key, model_id=model_id) - total_input - tool_tax,
+            )
+            attempt_options.update(
+                num_predict=effective_max_tokens, max_tokens=effective_max_tokens,
+                max_output_tokens=effective_max_tokens,
+            )
             started_at = time.monotonic()
             tokens_out = 0
             emitted_output = False
@@ -1471,11 +1461,11 @@ class AgentBase(ABC):
                 else None
             )
             if sink is not None:
-                options[REASONING_SINK_OPTION] = sink
+                attempt_options[REASONING_SINK_OPTION] = sink
                 # Ollama/Qwen read this flag; other providers ignore it. The
                 # provider adapters honour it only when a sink is present, so a
                 # model that cannot think is unaffected.
-                options[REASONING_REQUEST_OPTION] = True
+                attempt_options[REASONING_REQUEST_OPTION] = True
 
             def _capture_final_chunk(chunk: dict[str, Any]) -> None:
                 nonlocal tokens_out
@@ -1511,6 +1501,10 @@ class AgentBase(ABC):
                     },
                 )
                 dispatch_kwargs: dict[str, Any] = {}
+                if provider_name == "opencode_go" or (
+                    "opencode_go" in getattr(request.client, "providers", {})
+                ):
+                    dispatch_kwargs["session_id"] = request.session_id
                 # Record the concrete model that is answering this turn. The
                 # tier name ("coder") is not an answer to "which model is
                 # working?", and the UI has to be able to show the real id
@@ -1532,8 +1526,8 @@ class AgentBase(ABC):
                     )
                 async for token in request.client.chat_stream(
                     model=model_id,
-                    messages=messages,
-                    options=options,
+                    messages=fitted_messages,
+                    options=attempt_options,
                     on_final_chunk=_capture_final_chunk,
                     **dispatch_kwargs,
                 ):
@@ -1708,8 +1702,13 @@ class AgentBase(ABC):
     # external content (web pages, files) masquerading as tool calls.
     _ALLOWED_TOOL_NAMES: frozenset[str] = frozenset({
         "search_web",
+        "web_search",
         "search_web_v2",
+        "search_and_answer",
+        "search_images",
         "fetch_url",
+        "fetch_content_v2",
+        "fetch_and_summarize",
         "read_file",
         "read_file_absolute",
         "read_multiple_files",
@@ -3361,7 +3360,10 @@ class AgentBase(ABC):
         # Autonomous tool-capable turns are buffered until their role is known.
         # This prevents a provisional "please confirm" response or raw tool-call
         # markup from becoming visible before the loop can correct/execute it.
-        buffer_model_output = request.autonomous and bool(self.supported_actions)
+        buffer_model_output = (
+            request.autonomous and bool(self.supported_actions)
+            and not request.context.get("_group_collecting_output")
+        )
         # How many times the model was asked to re-emit a tool call in the
         # required wrapper, and whether any tool reported an error. Both feed
         # ``_last_run_success``: a run that never executed what it intended, or
@@ -3881,6 +3883,7 @@ class AgentBase(ABC):
                 if (
                     request.autonomous
                     and not autonomous_completion_audit_done
+                    and not request.context.get("_isolated_bot_conversation")
                     and can_continue
                     and self._should_run_completion_audit(successful_tools)
                 ):

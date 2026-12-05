@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -305,6 +306,44 @@ def _resolve_project_root(
     if project and project.get("path"):
         return _resolve(Path(project["path"]))
     return _resolve(Path.cwd())
+
+
+def _named_registered_project(message: str) -> Path | None:
+    """Resolve an unambiguous project explicitly named in the current request."""
+    from backend.persistence.db import list_projects
+
+    text = message.casefold()
+    reference = r"\b(?:projeto|project|reposit[oó]rio|repository|repo|pasta|workspace)\b"
+    open_quote = r"[`\"'_*]*"
+    if not re.search(reference, text) and not any(mark in text for mark in "`\"'"):
+        return None
+    try:
+        projects = list_projects()
+    except Exception:
+        logger.warning("Could not look up the named project", exc_info=True)
+        return None
+    matches = set()
+    for project in projects:
+        path = Path(project["path"])
+        names = {path.name.casefold(), str(project["name"]).casefold()}
+        if path.is_absolute():
+            names.add(str(path).casefold())
+            names.add(path.as_posix().casefold())
+        for name in names - {""}:
+            alias = re.escape(name) + r"(?![\w/\\-])"
+            named = re.search(reference + r"(?:\s*[:=]\s*|\s+)" + open_quote + alias, text)
+            quoted_slug = (
+                "-" in name and not any(char.isspace() for char in name)
+                and re.search(rf"(?<!\w)([`\"']){re.escape(name)}\1(?![\w/\\-])", text)
+            )
+            if named or quoted_slug:
+                try:
+                    candidate = path.expanduser().resolve()
+                    if candidate.is_dir() and not _is_blocked_path(str(candidate))[0]:
+                        matches.add(candidate)
+                except (OSError, RuntimeError, ValueError):
+                    continue
+    return matches.pop() if len(matches) == 1 else None
 
 
 def _relative_inside(root: Path, path: str) -> str | None:

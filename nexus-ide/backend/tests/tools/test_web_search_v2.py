@@ -220,7 +220,9 @@ async def test_v2_brave_search_uses_the_runtime_key_saved_in_search_settings(
         )
 
     monkeypatch.setattr(web_search, "get_brave_api_key", lambda: "ui-saved-key")
-    monkeypatch.setattr(web_search_v2.httpx, "AsyncClient", lambda **_kwargs: FakeClient())
+    # Search providers now share a long-lived guarded client; patch the
+    # accessor rather than the httpx class so the fake is actually used.
+    monkeypatch.setattr(web_search_v2, "_get_http_client", lambda **_kwargs: FakeClient())
     monkeypatch.setattr(web_search_v2, "_request_with_retry", fake_request)
 
     hits = await web_search_v2._search_brave("NEXUS")
@@ -410,6 +412,11 @@ class TestSearchWeb:
             "_search_duckduckgo",
             AsyncMock(side_effect=web_search_v2.SearchProviderError("duckduckgo")),
         )
+        monkeypatch.setattr(
+            web_search_v2,
+            "_search_bing",
+            AsyncMock(side_effect=web_search_v2.SearchProviderError("bing")),
+        )
 
         with pytest.raises(web_search_v2.SearchProvidersUnavailable):
             await search_web(query, max_results=3)
@@ -426,6 +433,7 @@ class TestSearchWeb:
                 )
             ]),
         )
+        monkeypatch.setattr(web_search_v2, "_search_bing", AsyncMock(return_value=[]))
         recovered = await search_web(query, max_results=3)
 
         assert recovered["count"] == 1
@@ -684,6 +692,11 @@ class TestSearchAndAnswerHonesty:
             web_search_v2,
             "_search_duckduckgo",
             AsyncMock(side_effect=web_search_v2.SearchProviderError("duckduckgo")),
+        )
+        monkeypatch.setattr(
+            web_search_v2,
+            "_search_bing",
+            AsyncMock(side_effect=web_search_v2.SearchProviderError("bing")),
         )
 
         with pytest.raises(web_search_v2.SearchProvidersUnavailable):

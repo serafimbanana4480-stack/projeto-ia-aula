@@ -23,7 +23,7 @@ openai           ``GET {base}/models``
 deepseek         ``GET {base}/models``
 groq             ``GET {base}/models``
 kimi             ``GET {base}/models``
-opencode_go      ``GET {base}/models``
+opencode_go      ``GET /inference/go/v1/models`` on OpenCode Console
 anthropic        ``GET {base}/v1/models``   (needs ``x-api-key``)
 gemini           ``GET {base}/models?key=`` (key in query string)
 ollama           ``GET {base}/api/tags``    (no key)
@@ -45,6 +45,8 @@ from typing import Any
 import httpx
 
 from backend.config.settings import REPO_ROOT, get_settings
+from backend.llm.opencode_go_provider import opencode_go_catalog_url, opencode_go_usage_url
+from backend.token_management import catalog_context_window
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +183,9 @@ _CONTEXT_HINTS: tuple[tuple[str, int], ...] = (
     ("o3", 200_000),
     ("gemini-1.5-pro", 2_000_000),
     ("gemini", 1_000_000),
+    ("deepseek-v4.1-flash", 1_000_000),
+    ("deepseek-v4-flash", 1_000_000),
+    ("deepseek-flash", 1_000_000),
     ("deepseek", 64_000),
     ("llama-3.1", 128_000),
     ("llama-3", 8_192),
@@ -213,6 +218,7 @@ class ModelInfo:
     pricing: str = "paid"
     estimated_tokens_per_sec: int = 0
     color: str = "#818cf8"
+    context_window_source: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -366,10 +372,19 @@ def _color_for(provider: str, model_id: str) -> str:
 
 def _finalise(info: ModelInfo) -> ModelInfo:
     """Fill derived fields while keeping free eligibility fail-closed."""
-    if not info.context_window:
+    if info.context_window:
+        info.context_window_source = "provider"
+    else:
         info.context_window = _guess_context(info.id)
+        if info.context_window:
+            info.context_window_source = "catalog_estimate"
     if not info.capabilities:
         info.capabilities = _guess_capabilities(info.id, info.description)
+    if (
+        info.provider == "opencode_go" and info.id == "deepseek-v4.1-flash"
+        and "tools" not in info.capabilities
+    ):
+        info.capabilities.append("tools")
     # Unknown quota remains unknown; policy selection requires explicit True.
     # Missing prices remain unknown rather than being labelled paid.
     info.free = bool(
@@ -477,6 +492,11 @@ def _parse_openai_compatible(payload: dict[str, Any], provider: str) -> list[Mod
             caps.append("tools")
         if {"response_format", "structured_outputs"} & supported and "structured_output" not in caps:
             caps.append("structured_output")
+        if provider == "lmstudio" and "chat" in caps and "tools" not in caps:
+            # LM Studio's OpenAI-compatible server accepts the ``tools``
+            # payload. Without this capability the free-only policy rejects
+            # every local model for the agent loop, which always offers tools.
+            caps.append("tools")
         input_price = _price_to_per_1m(pricing.get("prompt"))
         output_price = _price_to_per_1m(pricing.get("completion"))
         if meta.get("isFree") is True and input_price is None and output_price is None:
@@ -616,6 +636,9 @@ def _build_request(provider: str, api_key: str, base_url: str) -> tuple[str, dic
     if provider == "kilo":
         return f"{root}/models", {"Authorization": f"Bearer {api_key}"}, {}
 
+    if provider == "opencode_go":
+        return opencode_go_catalog_url(root), {"Authorization": f"Bearer {api_key}"}, {}
+
     if provider == "lmstudio":
         # Local server: no Authorization header unless the user configured
         # an optional key (empty ``Bearer`` headers confuse some builds).
@@ -706,6 +729,11 @@ def _load_cache() -> dict[str, Any]:
     try:
         with CACHE_PATH.open("r", encoding="utf-8") as fh:
             data = json.load(fh)
+        if isinstance(data, dict) and isinstance(entry := data.get("opencode_go"), dict):
+            for model in entry.get("models") or ():
+                if isinstance(model, dict) and model.get("id") == "deepseek-v4.1-flash":
+                    model["context_window"] = catalog_context_window(model)
+                    model["capabilities"] = list(dict.fromkeys([*(model.get("capabilities") or ()), "tools"]))
         return data if isinstance(data, dict) else {}
     except (OSError, json.JSONDecodeError):
         return {}
@@ -884,6 +912,13 @@ async def validate_api_key(provider: str, api_key: str | None = None) -> dict[st
 
     started = time.perf_counter()
     try:
+        usage_url = opencode_go_usage_url(base_url) if provider == "opencode_go" else None
+        if usage_url:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
+                response = await client.get(
+                    usage_url, headers={"Authorization": f"Bearer {candidate}"}
+                )
+                response.raise_for_status()
         models = await _fetch_models(provider, candidate, base_url)
     except Exception as exc:  # noqa: BLE001 - the error text is the payload
         return {

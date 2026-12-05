@@ -118,6 +118,28 @@ _CATALOG_CACHE_PATH = Path(__file__).resolve().parents[1] / "data" / "model_cata
 #: ``None`` = not loaded yet. Replaced with ``{"key": (mtime, size), "windows": {...}}``.
 _CATALOG_WINDOW_CACHE: dict[str, object] | None = None
 
+# Application budget for DeepSeek V4.1 Flash. Leave room below the provider's
+# published 1M window for output, tokenizer differences, and provider framing.
+_DEEPSEEK_FLASH_IDS = frozenset({
+    "deepseek-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-1017",
+    "deepseek-v4-flash", "deepseek-v4-flash-vision-exp",
+})
+
+
+def catalog_context_window(model: dict[str, Any]) -> int:
+    """Resolve older OpenCode Go entries written with the generic DeepSeek guess."""
+    window = model.get("context_window")
+    if not isinstance(window, int) or isinstance(window, bool) or window <= 0:
+        return 0
+    if (
+        model.get("provider") == "opencode_go"
+        and model.get("id") == "deepseek-v4.1-flash"
+        and window == 64_000 and not model.get("context_window_source")
+        and "tools" not in (model.get("capabilities") or ())
+    ):
+        return 1_000_000
+    return window
+
 
 def _catalog_context_windows() -> dict[str, int]:
     """Map every catalogued model id to the context window the provider advertises.
@@ -150,6 +172,8 @@ def _catalog_context_windows() -> dict[str, int]:
     windows: dict[str, int] = {}
     try:
         raw = json.loads(_CATALOG_CACHE_PATH.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return {}
         for entry in raw.values():
             if not isinstance(entry, dict):
                 continue
@@ -157,11 +181,11 @@ def _catalog_context_windows() -> dict[str, int]:
                 if not isinstance(model, dict):
                     continue
                 model_id = model.get("id")
-                window = model.get("context_window")
+                window = catalog_context_window(model)
                 # ``0`` means "unknown" for several entries (e.g. lmstudio), so it
                 # must never be treated as a real limit.
-                if isinstance(model_id, str) and isinstance(window, int) and window > 0:
-                    windows.setdefault(model_id, window)
+                if isinstance(model_id, str) and window > 0:
+                    windows[model_id] = min(windows.get(model_id, window), window)
     except (OSError, ValueError, TypeError) as exc:
         logger.debug("model catalog window lookup failed: %s", exc)
         return {}
@@ -171,17 +195,13 @@ def _catalog_context_windows() -> dict[str, int]:
 
 
 def get_context_limit(model_tier: str, model_id: str | None = None) -> int:
-    """Return the context window for ``model_tier``, capped by the real model.
+    """Use the concrete model's advertised window, with the tier as fallback.
 
     Resolution order: ``config/models.yaml`` → :data:`MODEL_CONTEXT_LIMITS`
     → 8 192. Config is authoritative so adding a model does not require
-    editing this module. When ``model_id`` is supplied, the result is also capped
-    at the window that model actually advertises in the provider catalog.
-
-    The catalog cap is deliberately one-directional: it can only *lower* the
-    limit. A model with a very large window must not inflate a tier that was
-    configured small on purpose. When the catalog is unavailable or does not
-    know the model, the configured tier window is returned unchanged.
+    editing this module. A concrete catalog entry can raise or lower the budget
+    independently of the tier. Small, explicitly bounded quick-response tiers
+    keep their configured ceiling.
 
     When the active provider is a small local model (``NEXUS_LOCAL_CONTEXT_CAP=1``),
     the resolved window is clamped to the provider's real ``context_window``.
@@ -197,8 +217,11 @@ def get_context_limit(model_tier: str, model_id: str | None = None) -> int:
         logger.debug("context_window lookup failed for %r: %s", model_tier, exc)
     if model_id:
         real = _catalog_context_windows().get(model_id)
+        canonical = model_id.lower().split(":", 1)[0].rsplit("/", 1)[-1]
+        if canonical in _DEEPSEEK_FLASH_IDS:
+            real = min(real or 700_000, 700_000)
         if real:
-            limit = min(limit, real)
+            limit = min(limit, real) if model_tier in {"micro", "nano", "fast", "dashboard"} else real
     local_window = _local_provider_context_window()
     if local_window:
         limit = min(limit, local_window)

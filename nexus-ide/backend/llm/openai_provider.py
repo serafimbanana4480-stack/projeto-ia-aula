@@ -414,7 +414,11 @@ class OpenAIProvider:
         # OpenAI streams ``function.name`` once and ``function.arguments`` in
         # arbitrary-sized chunks, so both are concatenated as they arrive.
         tool_calls_acc: dict[int, dict[str, Any]] = {}
-        async with self._client.stream("POST", self._api_path("chat/completions"), json=payload) as resp:
+        headers = kwargs.get("request_headers")
+        request_options = {"headers": headers} if headers else {}
+        async with self._client.stream(
+            "POST", self._api_path("chat/completions"), json=payload, **request_options
+        ) as resp:
             if resp.status_code != 200:
                 text = await resp.aread()
                 raise ProviderHTTPStatusError(
@@ -573,7 +577,11 @@ class OpenAIProvider:
                 if options.get(key):
                     payload[key] = options[key]
 
-        resp = await self._client.post(self._api_path("chat/completions"), json=payload)
+        headers = kwargs.get("request_headers")
+        request_options = {"headers": headers} if headers else {}
+        resp = await self._client.post(
+            self._api_path("chat/completions"), json=payload, **request_options
+        )
         if resp.status_code != 200:
             raise ProviderHTTPStatusError(resp.status_code, resp.text, headers=getattr(resp, "headers", None))
 

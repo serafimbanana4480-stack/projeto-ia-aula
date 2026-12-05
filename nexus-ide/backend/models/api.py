@@ -160,7 +160,10 @@ class ChatRequest(BaseModel):
     @field_validator("project_path")
     @classmethod
     def validate_project_path(cls, v: str) -> str:
-        if v and ".." in v:
+        v = v.strip()
+        if v in {".", "./", ".\\"}:
+            return ""
+        if ".." in v:
             raise ValueError("project_path must not contain '..' segments")
         return v
 

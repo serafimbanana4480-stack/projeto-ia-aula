@@ -204,6 +204,12 @@ CREATE TABLE IF NOT EXISTS bot_group_runs (
     project_root TEXT NOT NULL,
     file_path TEXT NOT NULL,
     status TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'review',
+    max_parallel INTEGER NOT NULL DEFAULT 3,
+    rounds INTEGER NOT NULL DEFAULT 1,
+    error TEXT,
+    started_at TEXT,
+    finished_at TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_bot_group_runs_owner ON bot_group_runs(user_id, group_id, created_at);
@@ -211,13 +217,18 @@ CREATE TABLE IF NOT EXISTS bot_group_run_tasks (
     id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL REFERENCES bot_group_runs(id),
     position INTEGER NOT NULL,
+    round INTEGER NOT NULL DEFAULT 1,
+    kind TEXT NOT NULL DEFAULT 'worker',
     bot_id TEXT NOT NULL,
     bot_name TEXT NOT NULL,
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
+    depends_on TEXT NOT NULL DEFAULT '[]',
     status TEXT NOT NULL,
     result TEXT,
     error TEXT,
+    started_at TEXT,
+    finished_at TEXT,
     UNIQUE(run_id, position)
 );
 CREATE TABLE IF NOT EXISTS bot_group_run_records (
@@ -227,6 +238,33 @@ CREATE TABLE IF NOT EXISTS bot_group_run_records (
     kind TEXT NOT NULL,
     payload TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_bot_group_run_records ON bot_group_run_records(run_id);
+
+CREATE TABLE IF NOT EXISTS bot_group_run_task_prompts (
+    task_id TEXT PRIMARY KEY REFERENCES bot_group_run_tasks(id) ON DELETE CASCADE,
+    instructions TEXT NOT NULL
+);
+
+-- Per-group orchestration defaults. A missing row means "use the defaults";
+-- settings are read by both the group chat and the mission runner.
+CREATE TABLE IF NOT EXISTS bot_group_settings (
+    group_id TEXT PRIMARY KEY REFERENCES bot_groups(id) ON DELETE CASCADE,
+    default_mode TEXT NOT NULL DEFAULT 'parallel',
+    max_parallel INTEGER NOT NULL DEFAULT 2,
+    max_rounds INTEGER NOT NULL DEFAULT 2,
+    coordinator_id TEXT,
+    local_only INTEGER NOT NULL DEFAULT 0 CHECK (local_only IN (0, 1)),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS swarm_run_reports (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    summary_json TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_swarm_run_reports_owner ON swarm_run_reports(user_id, created_at);
 
 -- ---------------------------------------------------------------------------
 -- SESSION RUNS / CHECKPOINTS — durable progress for long-running streams

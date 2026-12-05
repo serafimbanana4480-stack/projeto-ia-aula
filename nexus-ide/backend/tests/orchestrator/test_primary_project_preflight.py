@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from backend.agents.base import AgentAction, AgentBase, AgentRequest
-from backend.models.api import StreamEvent
+from backend.models.api import ChatRequest, StreamEvent
 from backend.orchestrator.routes import chat_primary
 from backend.runtime.events import RuntimeEventType
 from backend.runtime.primary import AgentSignalKind, PrimaryLoop
@@ -63,7 +63,7 @@ def test_project_selection_preflight_does_not_block_general_requests(message: st
     assert not chat_primary._requires_selected_project(message, decision, has_project=False)
 
 
-def test_projectless_tool_turns_can_use_results_within_existing_caps(
+def test_projectless_tool_turns_use_the_configured_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("NEXUS_PRIMARY_MAX_ITERATIONS", raising=False)
@@ -72,29 +72,60 @@ def test_projectless_tool_turns_can_use_results_within_existing_caps(
     ambiguous = triage_request("faz", has_project=False)
     assert work.request_class is RequestClass.DIRECT
     assert chat_primary._primary_max_iterations(
-        work, has_project=False, advanced_mode_iteration_cap=None
-    ) == 12
-    assert chat_primary._primary_max_iterations(
-        work, has_project=True, advanced_mode_iteration_cap=None
+        work, advanced_mode_iteration_cap=None
     ) == 25
     assert chat_primary._primary_max_iterations(
-        greeting, has_project=False, advanced_mode_iteration_cap=None
+        greeting, advanced_mode_iteration_cap=None
     ) == 1
     assert chat_primary._primary_max_iterations(
-        ambiguous, has_project=False, advanced_mode_iteration_cap=None
+        ambiguous, advanced_mode_iteration_cap=None
     ) == 1
     assert chat_primary._primary_max_iterations(
-        work, has_project=False, advanced_mode_iteration_cap=2
+        work, advanced_mode_iteration_cap=2
     ) == 2
-    monkeypatch.setenv("NEXUS_PRIMARY_MAX_ITERATIONS", "2")
+    monkeypatch.setenv("NEXUS_PRIMARY_MAX_ITERATIONS", "40")
     assert chat_primary._primary_max_iterations(
-        work, has_project=False, advanced_mode_iteration_cap=None
-    ) == 2
+        work, advanced_mode_iteration_cap=None
+    ) == 40
     for invalid in ("0", "-1", "not-a-number"):
         monkeypatch.setenv("NEXUS_PRIMARY_MAX_ITERATIONS", invalid)
         assert chat_primary._primary_max_iterations(
-            work, has_project=False, advanced_mode_iteration_cap=None
-        ) == 12
+            work, advanced_mode_iteration_cap=None
+        ) == 25
+
+
+@pytest.mark.parametrize("project_path", ["", ".", " ./ ", ".\\"])
+def test_auto_questions_keep_general_tools_without_an_active_project(project_path: str) -> None:
+    request = ChatRequest(message="Qual é a previsão para amanhã?", project_path=project_path)
+    assert request.project_path == ""
+    decision = chat_primary.plan_turn(request.message, request.mode, request.project_path)
+    assert decision.request_class is RequestClass.DIRECT
+    allowed = chat_primary._tool_policy_context(decision, has_project=False)["_allowed_tools"]
+    assert "web_search" in allowed
+    assert "run_shell" not in allowed
+
+    ask = chat_primary.plan_turn(request.message, "ask", request.project_path)
+    assert ask.request_class is RequestClass.CONVERSATIONAL
+    assert chat_primary._tool_policy_context(ask, has_project=False)["_allowed_tools"] == ()
+
+
+@pytest.mark.asyncio
+async def test_projectless_session_status_uses_the_current_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from backend.tools import registry
+
+    async def status(session_id: str) -> dict[str, str]:
+        return {"session_id": session_id}
+
+    spec = registry.get_tool("get_session_status")
+    assert spec is not None
+    monkeypatch.setattr(spec, "handler", status)
+    result = await registry.execute_tool(
+        "get_session_status", "current-session", {"session_id": "other-session"},
+    )
+    assert result["ok"] is True
+    assert result["result"]["session_id"] == "current-session"
 
 
 def test_iteration_limit_reason_is_visible_without_exposing_arbitrary_text() -> None:
@@ -127,6 +158,31 @@ def test_iteration_limit_reason_is_visible_without_exposing_arbitrary_text() -> 
     assert "seleciona um projeto" not in selected.text
 
 
+def test_registered_project_can_be_named_for_read_only_inspection(monkeypatch, tmp_path) -> None:
+    from backend.orchestrator.routes import files
+    from backend.persistence import db
+
+    first = tmp_path / "sample-repo-"
+    second = tmp_path / "other-repo"
+    first.mkdir()
+    second.mkdir()
+    monkeypatch.setattr(files, "_is_blocked_path", lambda _path: (False, ""))
+    monkeypatch.setattr(db, "list_projects", lambda: [
+        {"name": "Aether fixture", "path": str(first)},
+        {"name": "Other fixture", "path": str(second)},
+    ])
+    assert files._named_registered_project("Verifica o projeto  sample-repo-") == first.resolve()
+    assert files._named_registered_project("Verifica `sample-repo-`") == first.resolve()
+    assert files._named_registered_project("Repo: **sample-repo-**") == first.resolve()
+    assert files._named_registered_project("Verifica o projeto sample-repo-extra") is None
+    assert files._named_registered_project("Verifica o projeto sample-repo- e o projeto other-repo") is None
+    assert files._named_registered_project(f"Verifica o projeto {first}") == first.resolve()
+    assert files._named_registered_project(f"Verifica o projeto {tmp_path}") is None
+    tools = chat_primary._readonly_conversation_tools(has_project=True)
+    assert "read_file" in tools
+    assert {"write_file", "run_shell", "spawn_task"}.isdisjoint(tools)
+
+
 @pytest.mark.asyncio
 async def test_no_project_tool_call_gets_a_follow_up_and_an_answer(
     monkeypatch: pytest.MonkeyPatch,
@@ -134,8 +190,10 @@ async def test_no_project_tool_call_gets_a_follow_up_and_an_answer(
     from backend.agents import base
 
     calls: list[str] = []
+    monkeypatch.delenv("NEXUS_PRIMARY_MAX_ITERATIONS", raising=False)
 
-    async def fake_execute_tool(name: str, _session: str, _args: dict, **_kwargs: object) -> dict:
+    async def fake_execute_tool(name: str, _session: str, _args: dict, **kwargs: object) -> dict:
+        assert kwargs["autonomous"] is True
         calls.append(name)
         return {"tool": name, "result": {"skills": [{"name": "example-skill"}]}}
 
@@ -149,6 +207,7 @@ async def test_no_project_tool_call_gets_a_follow_up_and_an_answer(
         supported_actions = {
             AgentAction.LIST_SKILLS, AgentAction.MCP_LIST_TOOLS,
             AgentAction.LOAD_SKILL, AgentAction.GET_SESSION_STATUS,
+            AgentAction.MCP_RECOMMEND_TOOLS,
         }
         turns = 0
         saw_result = False
@@ -160,6 +219,13 @@ async def test_no_project_tool_call_gets_a_follow_up_and_an_answer(
                 '{"name":"mcp_list_tools","arguments":{}}',
                 '{"name":"load_skill","arguments":{"name":"example-skill"}}',
                 '{"name":"get_session_status","arguments":{"session_id":"projectless-tool-test"}}',
+                *(
+                    json.dumps({"name": "mcp_recommend_tools", "arguments": {"task": task}})
+                    for task in (
+                        "calendar", "documents", "email", "notes", "translations",
+                        "spreadsheets", "images", "search", "weather",
+                    )
+                ),
             ]
             if self.turns <= len(tool_calls):
                 yield f'```tool\n{tool_calls[self.turns - 1]}\n```'
@@ -170,8 +236,8 @@ async def test_no_project_tool_call_gets_a_follow_up_and_an_answer(
         def run(self, request: AgentRequest) -> AsyncIterator[str]:
             return self._run_react_loop(request)
 
-    message = "Lista as skills disponíveis nesta sessão."
-    decision = triage_request(message, has_project=False)
+    message = "Quais são as integrações disponíveis nesta sessão?"
+    decision = chat_primary.plan_turn(message, "auto", "")
     policy = chat_primary._tool_policy_context(decision, has_project=False)
     assert "list_skills" in policy["_allowed_tools"]
     assert "read_file" not in policy["_allowed_tools"]
@@ -185,9 +251,9 @@ async def test_no_project_tool_call_gets_a_follow_up_and_an_answer(
         history=[],
         agent_context={**policy, "_nexus_primary": True},
         max_iterations=chat_primary._primary_max_iterations(
-            decision, has_project=False, advanced_mode_iteration_cap=None
+            decision, advanced_mode_iteration_cap=None
         ),
-        autonomous=False,
+        autonomous=True,
     )
     loop = PrimaryLoop(
         run_id="projectless-tool-test", query=message, project_path="", stream=stream,
@@ -196,8 +262,10 @@ async def test_no_project_tool_call_gets_a_follow_up_and_an_answer(
     events = [event async for event in loop.run()]
     await loop.events.aclose()
 
-    assert calls == ["list_skills", "mcp_list_tools", "load_skill", "get_session_status"]
-    assert agent.turns == 5 and agent.saw_result
+    assert calls == ["list_skills", "mcp_list_tools", "load_skill", "get_session_status"] + [
+        "mcp_recommend_tools"
+    ] * 9
+    assert agent.turns == 14 and agent.saw_result
     assert any(event.type is RuntimeEventType.TOOL_COMPLETED for event in events)
     assert events[-1].type is RuntimeEventType.RUN_COMPLETED
     assert not any(event.type is RuntimeEventType.RUN_FAILED for event in events)
@@ -292,8 +360,9 @@ async def test_other_explicit_directory_stops_before_routing(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
-async def test_selected_project_runs_real_file_tool_inside_its_scope(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("scope", ["selected", "named", "bot", "registered_path"])
+async def test_registered_project_runs_real_file_tool_inside_its_scope(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scope: str,
 ) -> None:
     from backend.agents import base
     from backend.core import skill_runtime
@@ -372,21 +441,27 @@ async def test_selected_project_runs_real_file_tool_inside_its_scope(
         lambda *_args, **_kwargs: {"skills": [], "context": ""},
     )
     monkeypatch.setattr(db, "add_message", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(db, "list_projects", lambda: [{"name": project.name, "path": str(project)}])
     monkeypatch.setattr(db, "upsert_session_run", lambda *_args, **kw: saved.append(kw))
     monkeypatch.setattr(chat_primary, "upsert_session_run", lambda *_args, **kw: saved.append(kw))
     request = SimpleNamespace(
-        message="Analisa o README do projeto e explica o conteúdo.",
+        message=f"Verifica o projeto  {project if scope == 'registered_path' else project.name} e o que fazer",
         session_id="selected-project-test",
         mode="auto",
-        project_path=str(project),
+        project_path=str(project) if scope == "selected" else "",
         model="",
         provider="",
         autonomous=False,
     )
+    http_request = (
+        SimpleNamespace(headers={}, state=SimpleNamespace(nexus_bot_profile={
+            "name": "Bot", "description": "", "instructions": "",
+        })) if scope == "bot" else None
+    )
     frames = [
         json.loads(frame.removeprefix("data: ").strip())
         async for frame in chat._select_pipeline(
-            request, object(), {}, Context(), user_id="test-user"
+            request, object(), {}, Context(), user_id="test-user", request=http_request,
         )
     ]
 

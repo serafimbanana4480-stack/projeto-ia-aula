@@ -100,7 +100,7 @@ async def test_sensitive_file_results_are_not_written_to_the_journal(tmp_path: P
 
         emit(AgentSignal(AgentSignalKind.TOOL_CALL, tool_name="read_file", payload={"path": ".env"}))
         emit(AgentSignal(AgentSignalKind.TOOL_RESULT, tool_name="read_file", payload={"content": "plain-unknown-secret"}))
-        return "Ficheiro consultado"
+        return "Ficheiro consultado: plain-unknown-secret"
 
     async def unused(_turn: Any) -> AsyncIterator[Any]:
         if False:
@@ -117,6 +117,48 @@ async def test_sensitive_file_results_are_not_written_to_the_journal(tmp_path: P
                   and event.payload.get("tool") == "read_file")
     assert "omitido" in result.payload["result"]["detail"]
     assert "plain-unknown-secret" not in (tmp_path / "sensitive.jsonl").read_text(encoding="utf-8")
+    assert "plain-unknown-secret" not in loop._subagent_results[0].output
+
+
+@pytest.mark.asyncio
+async def test_delegation_with_dependencies_preserves_valid_work_and_handoffs() -> None:
+    seen: dict[str, str] = {}
+
+    async def runner(proposal: SubagentProposal) -> str:
+        seen[proposal.name] = proposal.context
+        return f"Resultado de {proposal.name}"
+
+    async def unused(_turn: Any) -> AsyncIterator[Any]:
+        if False:
+            yield None
+
+    def task(name: str, *dependencies: str) -> SubagentProposal:
+        return SubagentProposal(
+            name=name, objective=f"Objetivo de {name}", definition_of_done="resultado útil",
+            depends_on=frozenset(dependencies),
+        )
+
+    loop = PrimaryLoop(run_id="dag-test", query="test", stream=unused, run_subagent=runner)
+    proposals = [
+        task("REVIEWER:rever", "inventário"),
+        task("ANALYZER:inventário"),
+        task("CODER:sem-contexto", "não existe"),
+        task("RESEARCHER:ciclo-a", "ciclo-b"),
+        task("RESEARCHER:ciclo-b", "ciclo-a"),
+        task("DEBUGGER:dependente-de-ciclo", "ciclo-a"),
+    ]
+    events = [event async for event in loop._delegate(proposals, loop.events.emit)]
+    assert [event.seq for event in events] == list(range(1, len(events) + 1))
+    assert list(seen) == ["ANALYZER:inventário", "REVIEWER:rever"]
+    assert "Resultado de ANALYZER:inventário" in seen["REVIEWER:rever"]
+    statuses = {result.name: result.status for result in loop._subagent_results}
+    assert set(name for name, status in statuses.items() if status == "blocked") == {
+        "CODER:sem-contexto", "RESEARCHER:ciclo-a", "RESEARCHER:ciclo-b", "DEBUGGER:dependente-de-ciclo",
+    }
+
+    async for _ in loop._delegate([task("DOCUMENTER:síntese", "rever")], loop.events.emit):
+        pass
+    assert "Resultado de REVIEWER:rever" in seen["DOCUMENTER:síntese"]
 
 
 @pytest.mark.asyncio

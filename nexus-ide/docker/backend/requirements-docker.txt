@@ -1,7 +1,7 @@
 # NEXUS IDE backend — Docker production requirements (Python 3.12)
 # NOTE: sentence-transformers (PyTorch/CUDA) is intentionally EXCLUDED.
-# The Docker backend uses Ollama for LLM inference, not AirLLM.
-# AirLLM (experimental) runs only on the host with GPU, not in Docker.
+# The Docker backend uses its configured HTTP provider (LM Studio by default),
+# not AirLLM. AirLLM (experimental) runs only on the host with GPU, not in Docker.
 
 fastapi==0.115.0
 uvicorn[standard]==0.32.0

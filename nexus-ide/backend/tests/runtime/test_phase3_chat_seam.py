@@ -48,6 +48,21 @@ def test_project_snapshot_is_honest_about_a_missing_project() -> None:
     assert "não existe" in observation.summary
 
 
+def test_snapshot_ignores_bootstrap_files_resolving_outside_the_root(tmp_path, monkeypatch) -> None:
+    from backend.orchestrator.routes.chat_primary import _snapshot_project
+
+    project = tmp_path / "project"
+    project.mkdir()
+    external = tmp_path / "elsewhere.md"
+    external.write_text("outside data", encoding="utf-8")
+    alias = project / "README.md"
+    alias.write_text("link representation", encoding="utf-8")
+    resolve = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda path: external if path == alias else resolve(path))
+
+    assert _snapshot_project(str(project)).facts["bootstrap"] == {}
+
+
 def test_snapshot_is_rendered_as_inert_data() -> None:
     from backend.orchestrator.routes.chat_primary import render_observation
 
@@ -350,7 +365,10 @@ async def test_no_project_direct_turn_keeps_general_tools_but_blocks_project_too
     )
     policy = _tool_policy_context(direct, has_project=False)
     allowed = set(policy["_allowed_tools"])
-    assert {"web_search", "fetch_url", "search_docs", "mcp_list_tools"} <= allowed
+    assert {
+        "web_search", "fetch_url", "search_docs", "mcp_list_tools", "mcp_call_readonly_tool",
+        "store_memory", "todo_write",
+    } <= allowed
     assert not {
         "read_file",
         "read_file_absolute",
@@ -359,9 +377,10 @@ async def test_no_project_direct_turn_keeps_general_tools_but_blocks_project_too
         "run_shell",
         "run_tests",
         "search_codebase",
+        "mcp_call_tool",
     } & allowed
     assert "_fast_chat_lane" not in policy
-    assert "selecione o projeto" in policy["_system_addon"]
+    assert "nome exato do projeto registado" in policy["_system_addon"]
     assert "não substituas essa inspeção por pesquisa web" in policy["_system_addon"]
     assert _uses_project_runtime_tools(direct, has_project=False) is False
 
@@ -384,7 +403,7 @@ async def test_no_project_direct_turn_keeps_general_tools_but_blocks_project_too
         schema["function"]["name"]
         for schema in agent._openai_tool_schemas(only=frozenset(allowed)) or []
     }
-    assert "web_search" in advertised
+    assert {"web_search", "todo_write", "mcp_call_readonly_tool"} <= advertised
     assert "read_file" not in advertised
 
     direct_read = triage_request("lê o README", requested_mode="coder", has_project=False)

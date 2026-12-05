@@ -212,6 +212,14 @@ def test_p8_honest_answers_are_not_flagged() -> None:
     ) == ()
 
 
+def test_p8_negated_actions_are_not_execution_claims() -> None:
+    assert _loop()._unsupported_claims(
+        "Ainda não li ficheiros nem executei testes. Depois verifico o repositório."
+    ) == ()
+    claims = _loop()._unsupported_claims("Ainda não li ficheiros, mas executei testes.")
+    assert len(claims) == 1 and "testes" in claims[0]
+
+
 # ---------------------------------------------------------------------------
 # P10 — spawn_task tem de refletir a decisão da política
 # ---------------------------------------------------------------------------

@@ -118,6 +118,7 @@ from backend.orchestrator.routes.cancellation_routes import router as cancellati
 from backend.orchestrator.routes.chat import router as chat_router
 from backend.orchestrator.routes.bots import router as bots_router
 from backend.orchestrator.routes.bot_groups import router as bot_groups_router
+from backend.orchestrator.routes.bot_missions import router as bot_missions_router
 from backend.orchestrator.routes.collaboration import router as collaboration_router
 from backend.orchestrator.routes.dashboard import router as dashboard_router
 from backend.orchestrator.routes.email import router as email_router
@@ -920,6 +921,9 @@ async def _lifespan_impl(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        from backend.orchestrator.routes.bot_groups import stop_group_runs
+
+        await _safe_shutdown("group_runs", stop_group_runs())
         for task in _background_tasks:
             await _cancel_owned_task(task)
         _background_tasks.clear()
@@ -1066,6 +1070,7 @@ if _BROWSER_AVAILABLE:
 app.include_router(chat_router, prefix="/api")
 app.include_router(bots_router, prefix="/api")
 app.include_router(bot_groups_router, prefix="/api")
+app.include_router(bot_missions_router, prefix="/api")
 app.include_router(cancellation_router)
 app.include_router(dashboard_router, prefix="/api")
 app.include_router(email_router, prefix="/api")

@@ -17,9 +17,10 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 
-from backend.llm.opencode_go_provider import OpenCodeGoProvider
+from backend.llm.opencode_go_provider import CONSOLE_GO_CHAT_BASE, OpenCodeGoProvider
 
 
 # ---------------------------------------------------------------------------
@@ -121,6 +122,44 @@ def test_base_url_trailing_slash_stripped() -> None:
     """Trailing slashes in the base URL should be stripped."""
     p = OpenCodeGoProvider(base_url="https://opencode.ai/zen/go/v1/", api_key="test")
     assert p._base_url == "https://opencode.ai/zen/go/v1"
+
+
+@pytest.mark.asyncio
+async def test_console_chat_sends_stable_session_header() -> None:
+    headers: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == f"{CONSOLE_GO_CHAT_BASE}/chat/completions"
+        assert request.headers["authorization"] == "Bearer test"
+        assert request.headers["user-agent"] == "nexus-ide/0.1"
+        headers.append(request.headers["x-opencode-session"])
+        if b'"stream":true' in request.content:
+            return httpx.Response(
+                200,
+                text='data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n',
+            )
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
+
+    async_client = httpx.AsyncClient
+
+    def create_mock_client(**kwargs):
+        return async_client(transport=httpx.MockTransport(handle), **kwargs)
+
+    with patch("backend.llm.openai_provider.httpx.AsyncClient", side_effect=create_mock_client):
+        provider = OpenCodeGoProvider(base_url=CONSOLE_GO_CHAT_BASE, api_key="test")
+    messages = [{"role": "user", "content": "hi"}]
+    try:
+        assert await provider.chat_complete("minimax-m3", messages, session_id="first") == "OK"
+        stream = provider.chat_stream("minimax-m3", messages, session_id="first")
+        assert "".join([token async for token in stream]) == "OK"
+        assert provider.resolve_model("kimi-k2.7-code") == "kimi-k3"
+        await provider.chat_complete("minimax-m3", messages, session_id="second")
+    finally:
+        await provider.aclose()
+
+    assert headers[0].startswith("ses_")
+    assert headers[0] == headers[1]
+    assert headers[0] != headers[2]
 
 
 # ---------------------------------------------------------------------------

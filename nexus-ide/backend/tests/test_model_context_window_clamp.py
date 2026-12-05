@@ -121,6 +121,31 @@ def test_unknown_model_leaves_the_limit_untouched() -> None:
     )
 
 
+def test_concrete_model_can_expand_a_work_tier(monkeypatch, tmp_path) -> None:
+    _write_catalog(monkeypatch, tmp_path, [
+        {"id": "openrouter/huge", "context_window": 1_048_576},
+        {"id": "deepseek-v4.1-flash", "provider": "opencode_go", "context_window": 64_000},
+        {"id": "deepseek/deepseek-v4.1-flash-1017", "context_window": 640_000},
+    ])
+    assert tm.get_context_limit("coder", "openrouter/huge") == 1_048_576
+    assert tm.get_context_limit("coder", "deepseek-v4.1-flash") == 700_000
+    assert tm.get_context_limit("coder", "deepseek-flash") == 700_000
+    assert tm.get_context_limit("coder", "deepseek/deepseek-v4.1-flash-1017") == 640_000
+
+
+def test_large_history_fits_the_deepseek_budget(monkeypatch) -> None:
+    from backend.agents import base
+
+    monkeypatch.setattr(tm, "_catalog_context_windows", lambda: {})
+    monkeypatch.setattr(base, "count_tokens", lambda text, _model: len(text))
+    agent = base.AgentBase()
+    agent.model_key = "coder"
+    messages = ["system", "x" * 170_000, "y" * 210_000, "z" * 250_000, "current request"]
+    fitted, tokens = agent._fit_messages_to_budget(messages, 8_192, "deepseek-v4.1-flash")
+    assert fitted == messages
+    assert tokens > 600_000
+
+
 def test_zero_window_entries_are_ignored_not_treated_as_a_limit() -> None:
     """``ctx=0`` means 'unknown' in the catalog (several lmstudio entries)."""
     assert tm.get_context_limit("deep", model_id="") == tm.get_context_limit("deep")

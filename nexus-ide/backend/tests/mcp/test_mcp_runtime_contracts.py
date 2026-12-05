@@ -41,6 +41,50 @@ def _connector(**overrides) -> MCPConnector:
     return MCPConnector(**payload)
 
 
+async def test_paged_discovery_and_call_follow_the_live_schema(isolated_store, monkeypatch):
+    connector = _connector()
+    isolated_store._connectors[connector.id] = connector
+    schema = {
+        "type": "object",
+        "properties": {"path": {"type": "string"}},
+        "required": ["path"],
+    }
+
+    class PagedSession(FakeSession):
+        async def list_tools(self, cursor=None):
+            if cursor is None:
+                return SimpleNamespace(tools=[FakeTool("first")], nextCursor="page-2")
+            assert cursor == "page-2"
+            return SimpleNamespace(tools=[FakeTool("later", input_schema=schema)], nextCursor=None)
+
+    session = PagedSession()
+    install_fake_mcp(monkeypatch, lambda: session)
+    listed = await mcp_runtime.list_connector_tools(connector)
+    assert [tool["name"] for tool in listed] == ["first", "later"]
+    with pytest.raises(mcp_runtime.MCPRuntimeError, match="Argumentos inválidos"):
+        await mcp_runtime.call_connector_tool(connector.id, "later", {})
+    result = await mcp_runtime.call_connector_tool(connector.id, "later", {"path": "report.md"})
+    assert result["tool"] == "later"
+
+
+async def test_send_followed_by_transport_loss_is_never_replayed(isolated_store, monkeypatch):
+    connector = _connector()
+    isolated_store._connectors[connector.id] = connector
+    sent: list[str] = []
+
+    class LostResponse(FakeSession):
+        async def call_tool(self, name, arguments=None):
+            sent.append(name)
+            raise RuntimeError("connection closed")
+
+    install_fake_mcp(monkeypatch, lambda: LostResponse(tools=[FakeTool("append_note")]))
+    with pytest.raises(mcp_runtime.MCPRuntimeError, match="resultado é desconhecido"):
+        await mcp_runtime.call_connector_tool(connector.id, "append_note", {})
+    assert sent == ["append_note"]
+    activity = isolated_store.list_activity(limit=20)
+    assert any("resultado é desconhecido" in str(item.get("detail") or "") for item in activity)
+
+
 # ── stderr tail ─────────────────────────────────────────────────────────────
 
 
