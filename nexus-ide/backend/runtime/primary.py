@@ -1247,7 +1247,10 @@ class PrimaryLoop:
                                 RuntimeEventType.HEARTBEAT,
                                 phase=self._phase.value,
                                 blocked_on=self.telemetry.blocked_on.value,
-                                waiting_seconds=round(elapsed, 2),
+                                # Millisecond resolution: rounding to 2
+                                # decimals turns a real sub-10ms wait into
+                                # "0.0s" and hides that the provider blocked.
+                                waiting_seconds=round(max(elapsed, 0.001), 3),
                             )
                         continue
                     signal = pending_signal.result()
