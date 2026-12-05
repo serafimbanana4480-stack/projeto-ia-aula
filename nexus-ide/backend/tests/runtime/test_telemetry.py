@@ -46,10 +46,12 @@ def test_a_read_only_tool_call_is_an_action_and_useful_work() -> None:
 
 def test_phase_durations_accumulate() -> None:
     telemetry = RunTelemetry(run_id="run-1")
+    # A larger window than the 5ms assertion: Windows monotonic resolution
+    # and CI load can otherwise collapse a 10ms sleep into one tick.
     telemetry.enter_phase(RunPhase.ROUTING)
-    time.sleep(0.01)
+    time.sleep(0.05)
     telemetry.enter_phase(RunPhase.PLANNING)
-    time.sleep(0.01)
+    time.sleep(0.05)
     telemetry.finish()
 
     assert telemetry.phase_durations[RunPhase.ROUTING.value] >= 0.005
