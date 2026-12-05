@@ -351,7 +351,10 @@ class Settings(BaseSettings):
     kilo_base_url: str = Field(default="https://api.kilo.ai/api/gateway")
 
     # Multi-LLM Manager
-    multi_llm_enabled: bool = Field(default=True)
+    # Opt-in: the default client must remain ResilientLLMProvider so the cost
+    # governor is on the path. Multi-provider dispatch is enabled explicitly
+    # by an operator (MULTI_LLM_ENABLED=true), matching the shipped guidance.
+    multi_llm_enabled: bool = Field(default=False)
     default_provider: str = Field(default="openrouter")
     fallback_provider: str = Field(default="openrouter")
 
