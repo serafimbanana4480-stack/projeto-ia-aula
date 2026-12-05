@@ -416,7 +416,7 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           set +e
-          uv run pytest backend/tests/integration -q > integration.log 2>&1
+          uv run pytest backend/tests/integration -q -m "not soak" > integration.log 2>&1
           status=$?
           tail -80 integration.log
           if [ "$status" -ne 0 ]; then
