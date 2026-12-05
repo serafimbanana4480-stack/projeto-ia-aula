@@ -374,7 +374,7 @@ jobs:
             echo "::error file=$inventory::$inventory is a required contract gate and does not exist yet. It is owned by the contracts workstream. This job stays red until it lands (NOT skipped)."
             exit 1
           fi
-          uv run pytest "$inventory" -q
+          bash tools/ci/pytest_annotated.sh "$inventory" -q
 
   integration:
     name: integration (backend/tests/integration)

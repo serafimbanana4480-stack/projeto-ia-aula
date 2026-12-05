@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -146,8 +147,17 @@ async def test_terminate_process_tree_stops_descendant_process() -> None:
             output, _ = await probe.communicate()
             assert str(child_pid) not in output.decode(errors="replace")
         else:
-            with pytest.raises(ProcessLookupError):
-                os.kill(child_pid, 0)
+            # The child can briefly remain a zombie until the killed parent is
+            # reaped; poll instead of requiring an instant ProcessLookupError.
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(child_pid, 0)
+                except ProcessLookupError:
+                    break
+                await asyncio.sleep(0.05)
+            else:
+                pytest.fail(f"descendant process {child_pid} is still alive")
     finally:
         if process.returncode is None:
             await test_runner._terminate_process_tree(process)

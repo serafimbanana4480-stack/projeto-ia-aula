@@ -916,8 +916,8 @@ class AgentBase(ABC):
         else:
             label = system or "POSIX"
             host = (
-                f"{label} with a POSIX shell. Do not use Windows-only cmdlets such "
-                "as Get-ChildItem or dir. Prefer the dedicated read_file, list_dir, "
+                f"{label} with a POSIX shell. Do not use Windows-only shell "
+                "commands. Prefer the dedicated read_file, list_dir, "
                 "search_codebase and run_tests tools; use rg or find when a shell is "
                 "necessary."
             )
