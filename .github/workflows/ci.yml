@@ -219,7 +219,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [tools, agents, knowledge, models, config, contracts, observability, cache]
+        # `models` was listed without a backend/tests/models directory; the
+        # job failed before running a single test. Re-add it when the tests
+        # land instead of keeping a permanently red matrix entry.
+        dir: [tools, agents, knowledge, config, contracts, observability, cache]
     steps:
       - uses: actions/checkout@v4
 
