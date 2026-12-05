@@ -806,4 +806,29 @@ describe("lib/api.ts Client Suite", () => {
       expect(global.fetch).toHaveBeenCalledWith("http://localhost:8000/api/profile/memories", expect.objectContaining({ method: "POST" }));
     });
   });
+
+  describe("MCP control plane", () => {
+    it("importMCPConnectors posts the mcpServers block and the explicit enable flag", async () => {
+      mockResponse(200, { imported: [], count: 0, enabled: false });
+      const payload = { mcpServers: { local: { command: "npx", args: ["-y", "pkg"] } }, enabled: false };
+      await api.importMCPConnectors(payload);
+      expect(global.fetch).toHaveBeenCalledWith(
+        "http://localhost:8000/api/mcp/import",
+        expect.objectContaining({
+          method: "POST",
+          headers: expect.objectContaining({ "Content-Type": "application/json" }),
+          body: JSON.stringify(payload),
+        }),
+      );
+    });
+
+    it("reconnectMCPConnector posts to the per-connector reconnect route", async () => {
+      mockResponse(200, { status: "ok", detail: "fresh handshake", reconnected: true });
+      await api.reconnectMCPConnector("mcp_123");
+      expect(global.fetch).toHaveBeenCalledWith(
+        "http://localhost:8000/api/mcp/connectors/mcp_123/reconnect",
+        expect.objectContaining({ method: "POST" }),
+      );
+    });
+  });
 });
