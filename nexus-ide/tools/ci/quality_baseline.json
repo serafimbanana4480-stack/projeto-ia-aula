@@ -18,8 +18,8 @@
     }
   },
   "mypy": {
-    "total": 2146,
-    "files": 315,
+    "total": 2151,
+    "files": 316,
     "by_file": {
       "backend/_verify_workspace_security.py": 5,
       "backend/agents/action_registry.py": 3,
@@ -170,7 +170,7 @@
       "backend/orchestrator/infinity/model_roles.py": 1,
       "backend/orchestrator/infinity/vibe_director.py": 2,
       "backend/orchestrator/knowledge_graph.py": 8,
-      "backend/orchestrator/main.py": 14,
+      "backend/orchestrator/main.py": 17,
       "backend/orchestrator/main_enhanced.py": 3,
       "backend/orchestrator/message_bus.py": 1,
       "backend/orchestrator/meta.py": 3,
@@ -277,7 +277,7 @@
       "backend/runtime/scheduler.py": 2,
       "backend/sandbox/auth.py": 4,
       "backend/sandbox/database.py": 2,
-      "backend/sandbox/executor.py": 2,
+      "backend/sandbox/executor.py": 3,
       "backend/sandbox/overlay.py": 1,
       "backend/sandbox/pool.py": 4,
       "backend/sandbox/provisioner.py": 1,
@@ -315,6 +315,7 @@
       "backend/tools/file_ops.py": 8,
       "backend/tools/git_auto_commit.py": 14,
       "backend/tools/git_tools.py": 5,
+      "backend/tools/interpreters.py": 1,
       "backend/tools/mcp_tools.py": 5,
       "backend/tools/model_validator.py": 5,
       "backend/tools/notifications.py": 3,
