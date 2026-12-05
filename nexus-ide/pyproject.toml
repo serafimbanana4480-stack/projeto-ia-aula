@@ -149,6 +149,11 @@ target-version = "py312"
 select = ["E", "F", "I", "UP", "B", "SIM"]
 ignore = ["E501"]  # line length is handled by formatter
 
+[tool.ruff.lint.per-file-ignores]
+# The app module intentionally imports routers after load_dotenv()/settings
+# setup; moving them to the top changes which environment the app sees.
+"backend/orchestrator/main.py" = ["E402"]
+
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI uses `Depends()` in argument defaults by design.
 # See https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-in-path-operation-decorators/
