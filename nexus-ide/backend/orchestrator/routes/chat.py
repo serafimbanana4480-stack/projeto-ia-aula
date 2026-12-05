@@ -199,6 +199,54 @@ def _sse(event: StreamEvent) -> str:
     return f"data: {event.model_dump_json()}\n\n"
 
 
+async def _stamp_legacy_stream(
+    frames: AsyncIterator[str], fallback_run_id: str = ""
+) -> AsyncIterator[str]:
+    """Give legacy frames the ``(run_id, seq)`` envelope the UI orders by.
+
+    The event-bus lane assigns the envelope itself. The legacy pipeline emitted
+    frames without it, so the frontend could not sort concurrent thinking/token
+    frames (AGENTS.md rule 5). Stamp only frames that do not already carry a
+    sequence, using the routing frame's run id when the frame itself has none.
+    """
+    run_id = str(fallback_run_id or "")
+    seq = 0
+    async for frame in frames:
+        if not _is_sse_frame(frame):
+            yield frame
+            continue
+        try:
+            decoded = json.loads(frame[len("data: ") :])
+        except (TypeError, ValueError):
+            yield frame
+            continue
+        if not isinstance(decoded, dict):
+            yield frame
+            continue
+        payload: dict[str, Any] = decoded
+        raw_data = payload.get("data")
+        data: dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
+        raw_routing = payload.get("routing")
+        routing: dict[str, Any] = raw_routing if isinstance(raw_routing, dict) else {}
+        current = str(payload.get("run_id") or data.get("run_id") or routing.get("run_id") or run_id)
+        if not current:
+            yield frame
+            continue
+        run_id = current
+        existing_seq = payload.get("seq")
+        if isinstance(existing_seq, int):
+            seq = max(seq, existing_seq)
+        seq += 1
+        payload["run_id"] = current
+        if payload.get("seq") is None:
+            payload["seq"] = seq
+        payload.setdefault("event_id", f"{current}-legacy-{seq}")
+        data.setdefault("run_id", current)
+        data.setdefault("seq", payload["seq"])
+        payload["data"] = data
+        yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
 #: Tool arguments that select the filesystem root of an operation. They are
 #: server-side context: the model may ask for a file, never for a different
 #: project. A model that names another directory in a tool call used to widen
@@ -3525,7 +3573,9 @@ async def _select_pipeline(
     """
 
     def legacy() -> AsyncIterator[str]:
-        return _run_pipeline(req, llm_client, registry, context, event_bus, request)
+        return _stamp_legacy_stream(
+            _run_pipeline(req, llm_client, registry, context, event_bus, request)
+        )
 
     # Input guards belong to the *entry point*, not to one lane. They used to
     # live only inside ``_run_pipeline``, so every request routed to the
