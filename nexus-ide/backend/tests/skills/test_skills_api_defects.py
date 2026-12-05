@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.config.settings import get_settings
 from backend.core import skills_store as skills_store_module
 from backend.core.skills_store import SkillsStore
 from backend.middleware import auth as auth_module
@@ -33,6 +34,11 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(skills_store_module, "SKILLS_DIR", skill_dir)
     monkeypatch.setattr(skills_store_module, "SKILLS_INDEX", skill_dir / "_index.json")
     monkeypatch.setenv("NEXUS_SKILLS_LIFECYCLE_DIR", str(tmp_path / "lifecycle"))
+    # These tests exercise the skills API, not provider startup. Without an
+    # explicit local provider the default (`openrouter`) needs a key that a
+    # clean checkout does not have, so the whole app lifespan refused to boot.
+    monkeypatch.setenv("LLM_PROVIDER", "lmstudio")
+    get_settings.cache_clear()
     store = SkillsStore()
     monkeypatch.setattr(SkillsStore, "_instance", store)
     monkeypatch.setattr(skills_routes, "_store", store)
@@ -42,6 +48,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
             yield test_client
     finally:
         app.dependency_overrides.pop(auth_module.require_auth, None)
+        get_settings.cache_clear()
 
 
 def _create_skill(client: TestClient, **overrides: object) -> dict:
