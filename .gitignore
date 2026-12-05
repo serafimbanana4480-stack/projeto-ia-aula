@@ -58,6 +58,12 @@ nexus-ide/*.db*
 nexus-ide/*.sqlite*
 nexus-ide/*.sqlite3
 nexus-ide/src/
+
+# Runtime event journals and benchmark output are machine data, not source.
+# They can contain prompts, paths and tool output; never publish them.
+data/runs/
+data/*.jsonl
+nexus-ide/roles_result2.jsonl
 nexus-ide/requirements_*.txt
 
 
