@@ -128,7 +128,11 @@ def test_anonymous_websocket_receives_the_documented_close_code() -> None:
         port=port,
         log_level="warning",
         lifespan="off",
-        ws="websockets",
+        # uvicorn 0.54 deprecates the legacy implementation and pytest turns
+        # that warning into an error, which killed the server thread before
+        # the test could connect. The test targets the close code, so it runs
+        # on the implementation uvicorn recommends.
+        ws="websockets-sansio",
     )
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
