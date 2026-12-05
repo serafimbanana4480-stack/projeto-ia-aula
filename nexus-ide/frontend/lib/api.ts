@@ -1886,6 +1886,29 @@ export async function testMCPConnector(connectorId: string): Promise<{ status: s
   );
 }
 
+export async function reconnectMCPConnector(
+  connectorId: string,
+): Promise<{ status: string; detail: string; reconnected: boolean }> {
+  return readJson<{ status: string; detail: string; reconnected: boolean }>(
+    await authenticatedFetch(apiUrl(`/api/mcp/connectors/${connectorId}/reconnect`), {
+      method: "POST",
+    }),
+  );
+}
+
+export async function importMCPConnectors(payload: {
+  mcpServers: Record<string, unknown>;
+  enabled?: boolean;
+}): Promise<{ imported: MCPConnector[]; count: number; enabled: boolean }> {
+  return readJson<{ imported: MCPConnector[]; count: number; enabled: boolean }>(
+    await authenticatedFetch(apiUrl("/api/mcp/import"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  );
+}
+
 export async function exportMCPConnector(connectorId: string): Promise<{ mcpServers: Record<string, unknown> }> {
   return readJson<{ mcpServers: Record<string, unknown> }>(
     await authenticatedFetch(apiUrl(`/api/mcp/connectors/${connectorId}/export`)),

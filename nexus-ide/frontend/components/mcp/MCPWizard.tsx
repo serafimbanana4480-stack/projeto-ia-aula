@@ -5,7 +5,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
   ArrowRight,
-  CheckCircle2,
   CircleAlert,
   Clock3,
   Code2,
@@ -24,6 +23,7 @@ import {
   Server,
   Sparkles,
   Trash2,
+  Upload,
   X,
   Zap,
 } from "lucide-react";
@@ -31,10 +31,10 @@ import {
   createMCPConnector,
   deleteMCPConnector,
   exportAllMCPConnectors,
-  exportMCPConnector,
   getMCPOverview,
   getMCPTemplate,
   getMCPTemplates,
+  importMCPConnectors,
   testMCPConnector,
   updateMCPConnector,
   type MCPActivityItem,
@@ -131,6 +131,75 @@ function CreateConnectorModal({ template, onClose, onCreated }: { template: MCPT
   </motion.div></div>;
 }
 
+function ImportConnectorsModal({ onClose, onImported }: { onClose: () => void; onImported: (connectors: MCPConnector[]) => void }) {
+  const [text, setText] = useState("");
+  const [enabled, setEnabled] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const submit = async () => {
+    setError(null);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text.trim());
+    } catch {
+      setError("O texto não é JSON válido.");
+      return;
+    }
+    const block = (parsed as { mcpServers?: unknown } | null)?.mcpServers;
+    if (!block || typeof block !== "object" || Array.isArray(block)) {
+      setError("O JSON tem de conter um objeto 'mcpServers'.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await importMCPConnectors({
+        mcpServers: block as Record<string, unknown>,
+        enabled,
+      });
+      onImported(result.imported);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível importar a configuração.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
+    <motion.div initial={{ opacity: 0, scale: .97 }} animate={{ opacity: 1, scale: 1 }} onClick={(event) => event.stopPropagation()} className="nx-elev-3 max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-nx-lg p-6">
+      <div className="flex items-start justify-between">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-nexus-accent-bright">Configuração existente</p>
+          <h2 className="mt-1 text-lg font-semibold text-nexus-text">Importar MCPs</h2>
+          <p className="mt-1 text-xs leading-relaxed text-nexus-muted">Cola um bloco <code className="text-nexus-muted">mcpServers</code> de outro cliente. Validamos tudo antes de gravar; as credenciais ficam cifradas no store local.</p>
+        </div>
+        <button onClick={onClose} className="rounded-lg p-2 text-nexus-muted hover:bg-white/5 hover:text-nexus-text" aria-label="Fechar importação"><X className="h-4 w-4" /></button>
+      </div>
+      <label className="mt-5 block">
+        <span className="mb-1.5 block text-[11px] font-semibold text-nexus-muted">JSON</span>
+        <textarea
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          rows={10}
+          spellCheck={false}
+          placeholder={`{\n  "mcpServers": {\n    "server": { "command": "npx", "args": ["-y", "pacote"] }\n  }\n}`}
+          className="nx-inset w-full resize-y rounded-lg px-3 py-2 font-mono text-[11px] leading-relaxed text-nexus-text placeholder:text-nexus-faint"
+        />
+      </label>
+      <label className="mt-3 flex items-start gap-2 text-[11px] leading-relaxed text-nexus-muted">
+        <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} className="mt-0.5 accent-[var(--nexus-accent)]" />
+        <span>Ativar imediatamente. Por omissão ficam desativados até validares a ligação com “Testar”.</span>
+      </label>
+      {error && <p role="alert" className="mt-3 rounded-lg bg-rose-400/10 px-3 py-2 text-xs text-nexus-accent4">{error}</p>}
+      <div className="mt-6 flex items-center justify-between gap-3">
+        <p className="text-[10px] leading-relaxed text-nexus-faint">Aceita stdio (<code>command</code>/<code>args</code>) e HTTP (<code>url</code> + Bearer).</p>
+        <button onClick={() => void submit()} disabled={saving || !text.trim()} className="flex items-center gap-2 rounded-lg bg-nexus-accent px-4 py-2 text-xs font-semibold text-white shadow-nx-accent disabled:opacity-40">
+          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+          Importar
+        </button>
+      </div>
+    </motion.div>
+  </div>;
+}
+
 function DetailDrawer({ connector, onClose, onTest, testing, onDelete, onToggleReadonly }: { connector: MCPConnector; onClose: () => void; onTest: () => void; testing: boolean; onDelete: () => void; onToggleReadonly: (toolName: string) => void }) {
   const meta = statusMeta(connector.last_test_status);
   const tools = connector.tools ?? [];
@@ -195,6 +264,7 @@ export default function MCPWizard() {
   const [testingId, setTestingId] = useState<string | null>(null);
   const [detail, setDetail] = useState<MCPConnector | null>(null);
   const [template, setTemplate] = useState<MCPTemplateDetail | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (showSpinner = false) => { if (showSpinner) setRefreshing(true); try { const [nextTemplates, nextOverview] = await Promise.all([getMCPTemplates(), getMCPOverview()]); setTemplates(nextTemplates); setOverview(nextOverview); setError(null); } catch (err) { setError(err instanceof Error ? err.message : "Falha ao carregar o Control Center"); } finally { setLoading(false); setRefreshing(false); } }, []);
@@ -233,11 +303,12 @@ export default function MCPWizard() {
     }
   };
   const exportAll = async () => { const data = await exportAllMCPConnectors(); await navigator.clipboard.writeText(JSON.stringify(data, null, 2)); };
+  const onImported = () => { setImportOpen(false); setView("installed"); void load(true); };
   const tabs: Array<{ id: View; label: string; count?: number; icon: ReactNode }> = [{ id: "installed", label: "Instalados", count: connectors.length, icon: <Server className="h-3.5 w-3.5" /> }, { id: "marketplace", label: "Marketplace", count: templates.length, icon: <Layers3 className="h-3.5 w-3.5" /> }, { id: "activity", label: "Atividade", count: overview?.activity.length, icon: <Activity className="h-3.5 w-3.5" /> }, { id: "graph", label: "Grafo", icon: <Network className="h-3.5 w-3.5" /> }];
 
   if (loading) return <div className="nx-elev-1 flex min-h-[360px] items-center justify-center rounded-nx"><Loader2 className="h-6 w-6 animate-spin text-nexus-accent" /></div>;
   return <div className="space-y-5">
-    <section className="nx-elev-1 nx-surface rounded-nx p-5"><div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center"><div><div className="flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-nexus-accent/15 text-nexus-accent-bright"><Sparkles className="h-4 w-4" /></span><div><h2 className="text-lg font-semibold text-nexus-text">MCP Control Center</h2><p className="text-[11px] text-nexus-muted">Tools, memória, documentação e ligações dos teus agentes num só lugar.</p></div></div></div><div className="flex flex-wrap items-center gap-2"><button onClick={() => setView("marketplace")} className="flex items-center gap-1.5 rounded-lg bg-nexus-accent px-3 py-2 text-xs font-semibold text-white shadow-nx-accent"><Plus className="h-3.5 w-3.5" />Adicionar MCP</button><button onClick={testAll} disabled={!connectors.length || testingId !== null} className="flex items-center gap-1.5 rounded-lg border border-nexus-border px-3 py-2 text-xs font-semibold text-nexus-muted hover:border-nexus-accent/50 hover:text-nexus-text disabled:opacity-40"><Zap className="h-3.5 w-3.5" />Testar todos</button><button onClick={exportAll} disabled={!connectors.length} className="rounded-lg border border-nexus-border p-2 text-nexus-muted hover:border-nexus-accent/50 hover:text-nexus-text disabled:opacity-40" aria-label="Exportar configuração"><Copy className="h-3.5 w-3.5" /></button><button onClick={() => void load(true)} className="rounded-lg border border-nexus-border p-2 text-nexus-muted hover:border-nexus-accent/50 hover:text-nexus-text" aria-label="Atualizar">{refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}</button></div></div>
+    <section className="nx-elev-1 nx-surface rounded-nx p-5"><div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center"><div><div className="flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-nexus-accent/15 text-nexus-accent-bright"><Sparkles className="h-4 w-4" /></span><div><h2 className="text-lg font-semibold text-nexus-text">MCP Control Center</h2><p className="text-[11px] text-nexus-muted">Tools, memória, documentação e ligações dos teus agentes num só lugar.</p></div></div></div><div className="flex flex-wrap items-center gap-2"><button onClick={() => setView("marketplace")} className="flex items-center gap-1.5 rounded-lg bg-nexus-accent px-3 py-2 text-xs font-semibold text-white shadow-nx-accent"><Plus className="h-3.5 w-3.5" />Adicionar MCP</button><button onClick={testAll} disabled={!connectors.length || testingId !== null} className="flex items-center gap-1.5 rounded-lg border border-nexus-border px-3 py-2 text-xs font-semibold text-nexus-muted hover:border-nexus-accent/50 hover:text-nexus-text disabled:opacity-40"><Zap className="h-3.5 w-3.5" />Testar todos</button><button onClick={() => setImportOpen(true)} className="rounded-lg border border-nexus-border p-2 text-nexus-muted hover:border-nexus-accent/50 hover:text-nexus-text" aria-label="Importar configuração"><Upload className="h-3.5 w-3.5" /></button><button onClick={exportAll} disabled={!connectors.length} className="rounded-lg border border-nexus-border p-2 text-nexus-muted hover:border-nexus-accent/50 hover:text-nexus-text disabled:opacity-40" aria-label="Exportar configuração"><Copy className="h-3.5 w-3.5" /></button><button onClick={() => void load(true)} className="rounded-lg border border-nexus-border p-2 text-nexus-muted hover:border-nexus-accent/50 hover:text-nexus-text" aria-label="Atualizar">{refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}</button></div></div>
       <div className="mt-5 grid grid-cols-2 gap-2 border-t border-nexus-border/70 pt-4 sm:grid-cols-5"><Metric label="Total" value={summary?.total ?? 0} /><Metric label="Ativos" value={summary?.enabled ?? 0} /><Metric label="Saudáveis" value={<span className="text-nexus-accent2">{summary?.healthy ?? 0}</span>} /><Metric label="Degradados" value={<span className="text-nexus-accent3">{summary?.warning ?? 0}</span>} /><Metric label="Erros" value={<span className="text-nexus-accent4">{summary?.error ?? 0}</span>} /></div>
     </section>
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-nexus-border/70 bg-nexus-card/45 px-4 py-3 text-[11px]"><span className="flex items-center gap-1.5 text-nexus-accent2"><span className="h-1.5 w-1.5 rounded-full bg-nexus-accent2" />{summary?.healthy ?? 0} Saudáveis</span><span className="flex items-center gap-1.5 text-nexus-accent3"><span className="h-1.5 w-1.5 rounded-full bg-nexus-accent3" />{summary?.warning ?? 0} Degradados</span><span className="flex items-center gap-1.5 text-nexus-accent4"><span className="h-1.5 w-1.5 rounded-full bg-nexus-accent4" />{summary?.error ?? 0} Erros</span><span className="ml-auto flex items-center gap-1.5 text-nexus-faint"><Clock3 className="h-3 w-3" />último health check: {formatTime(summary?.last_health_check)} <span className="mx-1">·</span> média: {summary?.avg_latency_ms == null ? "—" : `${Math.round(summary.avg_latency_ms)} ms`}</span></div>
@@ -247,6 +318,6 @@ export default function MCPWizard() {
     {view === "marketplace" && <section><div className="mb-4 flex items-center justify-between"><div><h3 className="text-sm font-semibold text-nexus-text">Marketplace MCP</h3><p className="mt-1 text-[11px] text-nexus-faint">Instalações prontas, com requisitos visíveis apenas quando necessários.</p></div><span className="text-[10px] text-nexus-faint">{filteredTemplates.length} resultados</span></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{filteredTemplates.map((item) => <button key={item.id} onClick={() => void openTemplate(item.id)} className="nx-elev-1 nx-lift group rounded-nx p-4 text-left"><div className="flex items-center justify-between"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-nexus-accent/10 text-nexus-accent-bright">{categoryIcon(item.category)}</span><Plus className="h-4 w-4 text-nexus-faint opacity-0 transition group-hover:opacity-100" /></div><p className="mt-3 text-sm font-semibold text-nexus-text">{item.name}</p><p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-nexus-muted">{item.description}</p><div className="mt-4 flex items-center justify-between text-[10px] text-nexus-faint"><span>{CATEGORY_LABELS[item.category] ?? item.category}</span><span className="rounded-full border border-nexus-border px-2 py-1">{item.transport.toUpperCase()}</span></div></button>)}</div></section>}
     {view === "activity" && <ActivityPanel activity={overview?.activity ?? []} search={search} />}
     {view === "graph" && <ActivityGraph activity={overview?.activity ?? []} connectors={connectors} />}
-    <AnimatePresence>{template && <CreateConnectorModal template={template} onClose={() => setTemplate(null)} onCreated={onCreated} />}{detail && <DetailDrawer connector={detail} onClose={() => setDetail(null)} onTest={() => void doTest(detail.id)} testing={testingId === detail.id} onDelete={() => void remove()} onToggleReadonly={(toolName) => void toggleReadonlyPermission(toolName)} />}</AnimatePresence>
+    <AnimatePresence>{template && <CreateConnectorModal template={template} onClose={() => setTemplate(null)} onCreated={onCreated} />}{importOpen && <ImportConnectorsModal onClose={() => setImportOpen(false)} onImported={onImported} />}{detail && <DetailDrawer connector={detail} onClose={() => setDetail(null)} onTest={() => void doTest(detail.id)} testing={testingId === detail.id} onDelete={() => void remove()} onToggleReadonly={(toolName) => void toggleReadonlyPermission(toolName)} />}</AnimatePresence>
   </div>;
 }
