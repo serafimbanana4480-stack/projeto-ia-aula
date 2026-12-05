@@ -70,13 +70,13 @@ async def test_legacy_help_history_keeps_user_and_answer_on_the_same_run() -> No
 
 @requires_chat_route
 @pytest.mark.asyncio
-async def test_autonomous_journal_failure_does_not_restart_the_work(monkeypatch) -> None:
+async def test_autonomous_journal_failure_does_not_restart_the_work(monkeypatch, tmp_path) -> None:
     from backend.orchestrator.context_manager import ContextStore
     from backend.orchestrator.execution_contracts import ExecutionMode
     from backend.persistence.db import get_messages, get_session_run
     from backend.runtime.events import JournalWriteError
 
-    request = _Req("Analisa e corrige o projeto")
+    request = _Req("Analisa e corrige o projeto", project_path=str(tmp_path))
     request.session_id = "s-journal-no-restart"
     monkeypatch.setattr(chat, "classify_execution_mode", lambda *_args: ExecutionMode.MISSION)
 

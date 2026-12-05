@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.agents.base import AgentBase, AgentRequest
+from backend.llm.ollama_provider import OllamaProvider
 from backend.middleware.auth import create_access_token
 from backend.models.api import AgentName
 from backend.orchestrator import main as main_module
@@ -68,6 +70,9 @@ def client_with_fake_agents(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestCli
         return original(self, base_url, **kwargs)
 
     monkeypatch.setattr(OllamaClient, "__init__", patched_init)
+    # Phase-3 resolves a concrete provider-owned default; the mock has no
+    # server catalog, so give it the same model the Ollama defaults advertise.
+    monkeypatch.setattr(OllamaProvider, "default_model", "qwen2.5:0.5b", raising=False)
 
     # Pin the app-level LLM client to the mocked local provider. Without
     # this, routing/model classification dispatched REAL requests to whatever
@@ -125,7 +130,10 @@ def _iter_sse_events(body: bytes) -> list[dict]:
 
 class TestAutoMode:
     def test_auto_mode_routes_and_streams(
-        self, client_with_fake_agents: TestClient, monkeypatch: pytest.MonkeyPatch
+        self,
+        client_with_fake_agents: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
     ) -> None:
         # Phase-3 contract lives on the primary runtime; re-enable it for this
         # test (the fixture pins the legacy lane for the rest of the class).
@@ -136,6 +144,7 @@ class TestAutoMode:
                 "message": "create a function that sorts a list",
                 "session_id": "t-auto",
                 "mode": "auto",
+                "project_path": str(tmp_path),
             },
         )
         assert response.status_code == 200
@@ -159,7 +168,10 @@ class TestAutoMode:
         assert types[-1] == "done"
 
     def test_auto_mode_upgrades_lightweight_agent(
-        self, client_with_fake_agents: TestClient, monkeypatch: pytest.MonkeyPatch
+        self,
+        client_with_fake_agents: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
     ) -> None:
         # Phase-3 contract lives on the primary runtime (see the sibling test).
         monkeypatch.setenv("NEXUS_PRIMARY_ENABLED", "1")
@@ -170,6 +182,7 @@ class TestAutoMode:
                 "message": "what is HTTP?",
                 "session_id": "t-auto-upgrade",
                 "mode": "auto",
+                "project_path": str(tmp_path),
             },
         )
         assert response.status_code == 200
@@ -180,11 +193,18 @@ class TestAutoMode:
         assert routing["primary_agent"] == "NEXUS"
         assert routing["routing_reason"] == "triage:conversational"
 
-    def test_auto_mode_persists_history(self, client_with_fake_agents: TestClient) -> None:
+    def test_auto_mode_persists_history(
+        self, client_with_fake_agents: TestClient, tmp_path: Path
+    ) -> None:
         sid = "t-auto-history"
         client_with_fake_agents.post(
             "/api/chat",
-            json={"message": "write a hello world function", "session_id": sid, "mode": "auto"},
+            json={
+                "message": "write a hello world function",
+                "session_id": sid,
+                "mode": "auto",
+                "project_path": str(tmp_path),
+            },
         )
         resp = client_with_fake_agents.get(f"/api/sessions/{sid}/history")
         assert resp.status_code == 200
@@ -195,7 +215,9 @@ class TestAutoMode:
 
 
 class TestSwarmMode:
-    def test_swarm_mode_routes_and_streams(self, client_with_fake_agents: TestClient) -> None:
+    def test_swarm_mode_routes_and_streams(
+        self, client_with_fake_agents: TestClient, tmp_path: Path
+    ) -> None:
         response = client_with_fake_agents.post(
             "/api/chat",
             json={
@@ -204,6 +226,7 @@ class TestSwarmMode:
                 "mode": "swarm",
                 "swarm_agents": ["CODER", "ANALYZER"],
                 "swarm_strategy": "ensemble",
+                "project_path": str(tmp_path),
             },
         )
         assert response.status_code == 200
@@ -217,24 +240,34 @@ class TestSwarmMode:
         agents_started = {e["agent"] for e in events if e["type"] == "agent_started"}
         assert "SWARM" in agents_started
 
-    def test_swarm_mode_uses_default_agents(self, client_with_fake_agents: TestClient) -> None:
+    def test_swarm_mode_uses_default_agents(
+        self, client_with_fake_agents: TestClient, tmp_path: Path
+    ) -> None:
         response = client_with_fake_agents.post(
             "/api/chat",
             json={
                 "message": "review this module",
                 "session_id": "t-swarm-default",
                 "mode": "swarm",
+                "project_path": str(tmp_path),
             },
         )
         assert response.status_code == 200
         events = _iter_sse_events(response.content)
         assert any(e["type"] == "done" for e in events)
 
-    def test_swarm_mode_persists_history(self, client_with_fake_agents: TestClient) -> None:
+    def test_swarm_mode_persists_history(
+        self, client_with_fake_agents: TestClient, tmp_path: Path
+    ) -> None:
         sid = "t-swarm-history"
         client_with_fake_agents.post(
             "/api/chat",
-            json={"message": "design an API", "session_id": sid, "mode": "swarm"},
+            json={
+                "message": "design an API",
+                "session_id": sid,
+                "mode": "swarm",
+                "project_path": str(tmp_path),
+            },
         )
         resp = client_with_fake_agents.get(f"/api/sessions/{sid}/history")
         assert resp.status_code == 200
