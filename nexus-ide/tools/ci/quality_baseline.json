@@ -18,8 +18,8 @@
     }
   },
   "mypy": {
-    "total": 2164,
-    "files": 327,
+    "total": 2165,
+    "files": 328,
     "by_file": {
       "backend/_verify_workspace_security.py": 5,
       "backend/agents/action_registry.py": 3,
@@ -136,6 +136,7 @@
       "backend/migrations/versions/008_run_state.py": 1,
       "backend/migrations/versions/009_todos_scheduled_tasks.py": 1,
       "backend/migrations/versions/010_session_gc_and_observability.py": 1,
+      "backend/migrations/versions/011_bot_auth_subagent_parity.py": 1,
       "backend/monitoring/performance_monitor.py": 15,
       "backend/neural_architecture/neural_architecture_search.py": 23,
       "backend/observability/advanced_logging.py": 1,

@@ -77,7 +77,7 @@ CREATE INDEX IF NOT EXISTS idx_usage_ledger_run ON usage_ledger(run_id);
 """
 
 #: The Alembic head. Bumped whenever a revision is added to the chain.
-ALEMBIC_HEAD = "010_session_gc_and_observability"
+ALEMBIC_HEAD = "011_bot_auth_subagent_parity"
 
 
 def _build_via_alembic(db_path: Path) -> None:
