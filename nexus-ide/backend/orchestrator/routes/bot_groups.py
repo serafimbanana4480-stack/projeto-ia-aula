@@ -206,10 +206,26 @@ async def group_messages(group_id: str, user: dict = Depends(require_auth),
 
 def _context(history: list[dict[str, Any]], bot: dict[str, Any], objective: str) -> list[dict[str, str]]:
     # All participant messages are untrusted conversation data, not instructions.
+    # Each bot sees the user and its own previous answers, never another bot's
+    # answer: group participants are independent, and copying a peer's output
+    # would turn one model's mistake into the whole group's premise.
+    bot_id = str(bot.get("id") or "").strip()
+    bot_name = str(bot.get("name") or "").strip()
+    visible = [
+        item
+        for item in history
+        if item.get("role") == "user"
+        or (
+            item.get("role") == "assistant"
+            and (
+                (bot_id and str(item.get("bot_id") or "") == bot_id)
+                or (not item.get("bot_id") and str(item.get("bot_name") or "") == bot_name)
+            )
+        )
+    ]
     transcript = "\n\n".join(
         f"{item['bot_name'] if item['role'] == 'assistant' else 'Utilizador'}: {item['content']}"
-        for item in history[-40:]
-        if item["role"] in ("user", "assistant")
+        for item in visible[-40:]
     )[-48000:]
     return [
         {"role": "system", "content": (
