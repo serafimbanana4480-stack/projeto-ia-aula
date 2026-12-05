@@ -41,6 +41,7 @@ import os
 import socket
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -59,7 +60,10 @@ from backend.orchestrator.routes.chat_primary import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-PYTHON = REPO_ROOT / ".venv" / "Scripts" / "python.exe"
+# The backend child must run under the interpreter that runs the tests: the
+# old hard-coded `.venv/Scripts/python.exe` only exists on Windows, so the
+# Ubuntu CI job could not even spawn the process.
+PYTHON = Path(sys.executable)
 STARTUP_TIMEOUT_S = 150.0
 
 logger = logging.getLogger(__name__)
