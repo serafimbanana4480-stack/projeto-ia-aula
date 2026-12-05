@@ -66,7 +66,9 @@ class TestRetryLogic:
             await client.aclose()
 
     async def test_retry_exhausted_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """After ten total attempts an OllamaError with full history is raised."""
+        """After the configured attempts an OllamaError with full history is raised."""
+        from backend.tools.ollama_client import CHAT_MAX_ATTEMPTS, CHAT_RETRY_DELAY_SECONDS
+
         sleeps: list[float] = []
 
         async def fake_sleep(delay: float) -> None:
@@ -81,9 +83,9 @@ class TestRetryLogic:
         try:
             with pytest.raises(OllamaError) as excinfo:
                 await client.chat_complete("m", [ChatMessage(role="user", content="hi")])
-            assert "failed after 10 attempts" in str(excinfo.value)
+            assert f"failed after {CHAT_MAX_ATTEMPTS} attempts" in str(excinfo.value)
             assert "ConnectError" in str(excinfo.value)
-            assert sleeps == [15.0] * 9
+            assert sleeps == [CHAT_RETRY_DELAY_SECONDS] * (CHAT_MAX_ATTEMPTS - 1)
         finally:
             await client.aclose()
 
@@ -195,7 +197,9 @@ class TestRetryLogic:
             await client.aclose()
 
     async def test_retry_503_exhausted_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """After ten total retries on HTTP 503, report the full failure history."""
+        """After the configured retries on HTTP 503, report the full history."""
+        from backend.tools.ollama_client import CHAT_MAX_ATTEMPTS, CHAT_RETRY_DELAY_SECONDS
+
         sleeps: list[float] = []
 
         async def fake_sleep(delay: float) -> None:
@@ -210,9 +214,9 @@ class TestRetryLogic:
         try:
             with pytest.raises(OllamaError) as excinfo:
                 await client.chat_complete("m", [ChatMessage(role="user", content="hi")])
-            assert "failed after 10 attempts" in str(excinfo.value)
+            assert f"failed after {CHAT_MAX_ATTEMPTS} attempts" in str(excinfo.value)
             assert "HTTP 503" in str(excinfo.value)
-            assert sleeps == [15.0] * 9
+            assert sleeps == [CHAT_RETRY_DELAY_SECONDS] * (CHAT_MAX_ATTEMPTS - 1)
         finally:
             await client.aclose()
 

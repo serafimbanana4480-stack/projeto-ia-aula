@@ -143,11 +143,22 @@ class TestCostsEndpoints:
         from backend.observability.routes import costs as costs_mod
 
         db = tmp_path / "nexus.db"
+        import sqlite3
+
+        # The endpoints are tenant-scoped: a ledger row is visible only when
+        # its session belongs to the caller. Create the owner sessions first.
+        with sqlite3.connect(db) as conn:
+            conn.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL)")
+            conn.executemany(
+                "INSERT INTO sessions (id, user_id) VALUES (?, ?)",
+                [("s-cost-1", "test-costs"), ("s-cost-2", "test-costs")],
+            )
         reset_cost_governor()
         governor = get_cost_governor(db)
         governor.record(cost_usd=0.42, provider="openai", model="gpt-test",
-                        input_tokens=10, output_tokens=20, run_id="r1")
-        governor.record(cost_usd=0.08, provider="openrouter", model="m-free")
+                        input_tokens=10, output_tokens=20, session_id="s-cost-1", run_id="r1")
+        governor.record(cost_usd=0.08, provider="openrouter", model="m-free",
+                        session_id="s-cost-2")
 
         monkeypatch.setattr(costs_mod, "DB_PATH", db)
         app = FastAPI()

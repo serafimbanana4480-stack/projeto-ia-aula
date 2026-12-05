@@ -68,7 +68,10 @@ def _iso(delta_seconds: float) -> str:
 
 def _active_run(coordinator: RunCoordinator, *, budget: dict | None = None) -> RunRecord:
     run = coordinator.create_run(
-        goal="ship the feature", requirements=["tests green", "docs updated"], budget=budget
+        goal="ship the feature",
+        requirements=["tests green", "docs updated"],
+        definition_of_done=["tests green", "docs updated"],
+        budget=budget,
     )
     # CREATED → PLANNING → RUNNING is the machine's own legal path.
     coordinator.transition(run.run_id, RunState.PLANNING)
@@ -142,7 +145,11 @@ async def test_terminal_run_is_never_evaluated(coordinator: RunCoordinator) -> N
     run = _active_run(coordinator)
     coordinator.transition(run.run_id, RunState.VERIFYING)
     coordinator.complete(
-        run.run_id, [{"requirement": "tests green", "verdict": "PASS", "evidence": {}}]
+        run.run_id,
+        [
+            {"requirement": "tests green", "verdict": "PASS", "evidence": {"suite": "pytest"}},
+            {"requirement": "docs updated", "verdict": "PASS", "evidence": {"file": "README.md"}},
+        ],
     )
     clock.advance(10_000)
 
