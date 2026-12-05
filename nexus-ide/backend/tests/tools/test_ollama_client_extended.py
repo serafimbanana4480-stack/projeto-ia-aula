@@ -232,9 +232,9 @@ class TestRetryConstants:
 
     def test_backoff_delays_exist(self) -> None:
         from backend.tools.ollama_client import (
+            _BACKOFF_DELAYS,
             CHAT_MAX_ATTEMPTS,
             CHAT_RETRY_DELAY_SECONDS,
-            _BACKOFF_DELAYS,
         )
         assert _BACKOFF_DELAYS == (CHAT_RETRY_DELAY_SECONDS,) * (CHAT_MAX_ATTEMPTS - 1)
 
