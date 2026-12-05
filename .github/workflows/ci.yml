@@ -194,6 +194,18 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit $status
 
+      # Annotations are visible through the public check-run API even when the
+      # raw job log requires authentication. Keep the report actionable.
+      - name: Publish ratchet regressions as annotations
+        if: failure()
+        run: |
+          cd "$PROJECT_DIR"
+          if [ -f ratchet.log ]; then
+            head -20 ratchet.log | while IFS= read -r line; do
+              echo "::error title=Quality ratchet::$line"
+            done
+          fi
+
   # ------------------------------------------------------------------
   # BACKEND UNIT TESTS — sharded by directory (pytest-xdist is NOT in
   # uv.lock, so parallelism comes from separate jobs, not from -n).
