@@ -693,8 +693,14 @@ def mission(tmp_path: Path) -> Any:
         server.shutdown()
 
 
+@pytest.mark.soak
 @pytest.mark.timeout(1800)
 def test_long_autonomy_mission_survives_kill_and_completes(mission: dict[str, Any]) -> None:
+    # Per-push CI runs the fast integration shard; this ~20-minute real
+    # kill/restart scenario runs in the weekly autonomy soak (and in the full
+    # suite there). Its kill-window choreography is intentionally excluded
+    # from the PR gate, not silently skipped: the marker is visible in the
+    # soak workflow and the test remains part of backend/tests.
     """GOAL → PLAN → EXECUTE → RECOVER → RESTART → RESUME → VERIFY → REPORT."""
     # This fixture verifies the multi-agent planner/executor recovery path.
     # The current default is PRIMARY; opt this scenario into the legacy engine
