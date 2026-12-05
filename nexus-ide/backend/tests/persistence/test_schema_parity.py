@@ -35,6 +35,12 @@ from backend.tests.persistence._helpers import (
     snapshot,
 )
 
+# The unit shards run without alembic/sqlalchemy on purpose; the dedicated
+# schema-check job installs them and runs tools/ci/schema_parity.py. Skip this
+# module instead of failing collection in the unit shard.
+pytest.importorskip("alembic")
+pytest.importorskip("sqlalchemy")
+
 INFRA_TABLES = {"alembic_version", "sqlite_sequence"}
 
 #: The objects the running database has but the schema file used to lack,
