@@ -174,14 +174,25 @@ jobs:
       # THE quality gate. Runs `ruff check backend` and strict `mypy` (project
       # config: strict = true, packages = ["backend"], tests excluded) and
       # fails with exit 1 if EITHER metric grows, per ruff code and per mypy
-      # file, against tools/ci/quality_baseline.json (ruff 142, mypy 2052).
-      # Shrinking is reported as IMPROVED and is not a failure.
-      # Single OS on purpose: per-file error counts are compared against a
-      # recorded baseline, and platform-specific narrowing can shift them.
+      # file, against tools/ci/quality_baseline.json. Shrinking is reported as
+      # IMPROVED and is not a failure. Single OS on purpose: the baseline is
+      # recorded with mypy platform=linux, so the comparison is deterministic.
+      # The full report goes to the public job summary: the failure is useful
+      # without a GitHub login and without downloading an artifact.
       - name: Quality ratchet (new errors = zero)
         run: |
           cd "$PROJECT_DIR"
-          uv run python tools/ci/check_quality_ratchet.py
+          set +e
+          uv run python tools/ci/check_quality_ratchet.py > ratchet.log 2>&1
+          status=$?
+          cat ratchet.log
+          {
+            echo "### Quality ratchet"
+            echo '```'
+            cat ratchet.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
 
   # ------------------------------------------------------------------
   # BACKEND UNIT TESTS — sharded by directory (pytest-xdist is NOT in
