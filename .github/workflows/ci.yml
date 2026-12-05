@@ -174,14 +174,37 @@ jobs:
       # THE quality gate. Runs `ruff check backend` and strict `mypy` (project
       # config: strict = true, packages = ["backend"], tests excluded) and
       # fails with exit 1 if EITHER metric grows, per ruff code and per mypy
-      # file, against tools/ci/quality_baseline.json (ruff 142, mypy 2052).
-      # Shrinking is reported as IMPROVED and is not a failure.
-      # Single OS on purpose: per-file error counts are compared against a
-      # recorded baseline, and platform-specific narrowing can shift them.
+      # file, against tools/ci/quality_baseline.json. Shrinking is reported as
+      # IMPROVED and is not a failure. Single OS on purpose: the baseline is
+      # recorded with mypy platform=linux, so the comparison is deterministic.
+      # The full report goes to the public job summary: the failure is useful
+      # without a GitHub login and without downloading an artifact.
       - name: Quality ratchet (new errors = zero)
         run: |
           cd "$PROJECT_DIR"
-          uv run python tools/ci/check_quality_ratchet.py
+          set +e
+          uv run python tools/ci/check_quality_ratchet.py > ratchet.log 2>&1
+          status=$?
+          cat ratchet.log
+          {
+            echo "### Quality ratchet"
+            echo '```'
+            cat ratchet.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      # Annotations are visible through the public check-run API even when the
+      # raw job log requires authentication. Keep the report actionable.
+      - name: Publish ratchet regressions as annotations
+        if: failure()
+        run: |
+          cd "$PROJECT_DIR"
+          if [ -f ratchet.log ]; then
+            head -80 ratchet.log | while IFS= read -r line; do
+              echo "::error title=Quality ratchet::$line"
+            done
+          fi
 
   # ------------------------------------------------------------------
   # BACKEND UNIT TESTS — sharded by directory (pytest-xdist is NOT in
@@ -196,7 +219,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [tools, agents, knowledge, models, config, contracts, observability, cache, mcp]
+        # `models` has no test directory yet; re-add it with the tests.
+        dir: [tools, agents, knowledge, config, contracts, observability, cache, mcp]
     steps:
       - uses: actions/checkout@v4
 
@@ -391,7 +415,16 @@ jobs:
       - name: pytest backend/tests/integration
         run: |
           cd "$PROJECT_DIR"
-          uv run pytest backend/tests/integration -q
+          set +e
+          uv run pytest backend/tests/integration -q > integration.log 2>&1
+          status=$?
+          tail -80 integration.log
+          if [ "$status" -ne 0 ]; then
+            tail -30 integration.log | while IFS= read -r line; do
+              echo "::error title=Integration::$line"
+            done
+          fi
+          exit "$status"
 
   orchestrator:
     # 82 test files — the single heaviest shard of the suite. Split from

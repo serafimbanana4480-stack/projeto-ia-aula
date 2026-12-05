@@ -4,9 +4,17 @@ import importlib
 import logging
 import sqlite3
 
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
-from sqlalchemy import create_engine
+import pytest
+
+# Alembic/SQLAlchemy are deliberately outside uv.lock (the test jobs exercise
+# the degraded no-Alembic path). Collection must skip instead of failing the
+# whole orchestrator shard when they are absent.
+pytest.importorskip("alembic")
+pytest.importorskip("sqlalchemy")
+
+from alembic.migration import MigrationContext  # noqa: E402
+from alembic.operations import Operations  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
 
 
 def test_pre_migration_session_runs_rows_survive_schema_readiness(tmp_path) -> None:

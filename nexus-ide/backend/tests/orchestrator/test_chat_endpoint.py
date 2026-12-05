@@ -234,6 +234,7 @@ class TestChatEndpoint:
         self,
         client_with_mocked_ollama: TestClient,
         monkeypatch: pytest.MonkeyPatch,
+        tmp_path,
     ) -> None:
         from backend.orchestrator.infinity.vibe_director import (
             drop_director,
@@ -266,6 +267,7 @@ class TestChatEndpoint:
                     "session_id": session_id,
                     "mode": "agent",
                     "provider": "ollama",
+                    "project_path": str(tmp_path),
                 },
             )
             assert response.status_code == 200
@@ -329,6 +331,7 @@ class TestChatEndpoint:
         self,
         client_with_mocked_ollama: TestClient,
         monkeypatch: pytest.MonkeyPatch,
+        tmp_path,
     ) -> None:
         from backend.orchestrator.infinity.vibe_director import drop_director, get_director
         from backend.orchestrator.routes import chat as chat_routes
@@ -365,6 +368,7 @@ class TestChatEndpoint:
                     "session_id": session_id,
                     "mode": "agent",
                     "provider": "ollama",
+                    "project_path": str(tmp_path),
                 },
             )
             assert response.status_code == 200
@@ -483,7 +487,12 @@ class TestChatEndpoint:
         def send(message: str, session_id: str) -> str:
             response = client_with_mocked_ollama.post(
                 "/api/chat",
-                json={"message": message, "session_id": session_id, "mode": "agent"},
+                json={
+                    "message": message,
+                    "session_id": session_id,
+                    "mode": "agent",
+                    "project_path": str(tmp_path),
+                },
             )
             assert response.status_code == 200
             events = _iter_sse_events(response.content)

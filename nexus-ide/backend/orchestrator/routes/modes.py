@@ -11,6 +11,7 @@ the canonical endpoints and silently drop the JSON body.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 import yaml
 from fastapi import APIRouter, Depends, HTTPException
@@ -32,6 +33,10 @@ class ToolExecuteRequest(BaseModel):
     tool_name: str = Field(min_length=1, max_length=128)
     args: dict = Field(default_factory=dict)
     session_id: str = Field(min_length=1, max_length=128)
+    #: The project the user selected for this retry. Path-confined tools
+    #: cannot run without one; the registry still refuses any argument path
+    #: that is outside it.
+    project_path: str = Field(default="", max_length=4_096)
     confirmation_id: str | None = Field(default=None, min_length=1, max_length=128)
     #: Accepted on the wire for compatibility with older clients, and
     #: **never read**.  A client cannot approve its own tool call: the value
@@ -157,6 +162,12 @@ async def execute_tool_endpoint(
     if not user_id or not session_belongs_to_user(req.session_id, user_id):
         raise HTTPException(status_code=404, detail="Session not found")
 
+    project_path = (req.project_path or "").strip()
+    if project_path:
+        if not Path(project_path).is_dir():
+            raise HTTPException(status_code=400, detail="Project path is not an existing directory")
+        project_path = str(Path(project_path).resolve())
+
     spec = get_tool(req.tool_name)
     if spec is None:
         raise HTTPException(status_code=404, detail=f"Tool '{req.tool_name}' is not registered")
@@ -194,6 +205,7 @@ async def execute_tool_endpoint(
         enforce_confirmation=True,
         retry_confirmation=True,
         confirmation_user_id=user_id,
+        project_path=project_path,
     )
 
 

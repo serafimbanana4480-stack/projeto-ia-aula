@@ -171,6 +171,10 @@ extend-immutable-calls = [
 
 [tool.mypy]
 python_version = "3.12"
+# CI runs on ubuntu-latest. Without an explicit platform, the same tree yields
+# a different error count on Windows and Linux, so the quality ratchet cannot
+# have one baseline. Analyse the deployment/CI platform everywhere.
+platform = "linux"
 strict = true
 packages = ["backend"]
 exclude = ["backend/tests"]

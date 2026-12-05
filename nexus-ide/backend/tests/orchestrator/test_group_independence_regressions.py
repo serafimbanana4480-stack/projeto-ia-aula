@@ -12,7 +12,11 @@ def test_group_context_excludes_other_bots_but_keeps_user_and_own_history():
         {"role": "assistant", "content": "Segurança é o tema", "bot_name": "SHADE", "bot_id": "s"},
         {"role": "assistant", "content": "O meu diagnóstico", "bot_name": "FORGE", "bot_id": "f"},
     ]
-    context = _context(history, {"id": "f", "name": "FORGE", "description": "código", "instructions": ""})
+    context = _context(
+        history,
+        {"id": "f", "name": "FORGE", "description": "código", "instructions": ""},
+        "",
+    )
     assert "Analisa o sistema" in context[-1]["content"]
     assert "O meu diagnóstico" in context[-1]["content"]
     assert "Segurança é o tema" not in context[-1]["content"]

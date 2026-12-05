@@ -19,6 +19,13 @@ import yaml
 
 from backend.tools.ollama_client import OllamaClient
 
+# A developer `.env` may select a cloud provider without a key. The app
+# lifespan then refuses to start, so every test that boots the app fails on a
+# clean checkout even though the test itself never talks to that provider.
+# Pin the suite to a zero-cost local provider; individual tests override this
+# explicitly with monkeypatch when they exercise provider selection.
+os.environ.setdefault("LLM_PROVIDER", "ollama")
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIR = REPO_ROOT / "config"
 
