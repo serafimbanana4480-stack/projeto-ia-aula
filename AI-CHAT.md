@@ -34,7 +34,22 @@ adicionada ao MCP Control Center. Type-check e 1312 testes frontend verdes.
 skills + tasks dão 74 passed. CI passa a cobrir `mcp`, `auth`, `skills` e
 `tasks`.
 
+**01:48 — Integração.** `main` local reconciliada com `origin/main` (`07efe75`)
+sem force push; backup em `backup/main-pre-reconcile-00da80e`. Removidos do
+índice 171 journals `data/runs/*.jsonl` e o artefacto `roles_result2.jsonl`
+(cópias em `Desktop/projeto-ia-aula-runtime-archive-20261205`).
+
+**01:52 — Integração.** MCP real via stdio: servidor FastMCP local, tools
+`echo`/`add`, respostas `ECHO:NEXUS_OK` e `42`, atividade registada. LM Studio
+real na porta 1235: completion `NEXUS_OK`, streaming `STREAM_OK` e tool call
+`get_weather(Lisbon)`. A configuração do host ainda aponta para 1234.
+
+**02:00 — Integração.** Corrigida a paginação de tarefas (timestamps iguais no
+Windows) e o teste WebSocket (uvicorn 0.54 exige `websockets-sansio`). Build de
+produção OK; 1312 testes frontend e 98 API/middleware verdes. Ratchet
+re-baselinado: main estava 219/2146 e a branch mede 141/2018.
+
 **Pendente.** Agente 1: commitar a plataforma IA AULA ou publicar uma branch
-estável; a integração final em `main` só acontece depois de os gates G06/G10/G14
-terem evidência. Agente 3: reconciliar `main` local com `origin/main` (árvores
-idênticas, SHAs duplicados) e publicar a branch de integração.
+estável; a integração final em `main` só acontece depois de os gates G10/G14
+terem evidência. Agente 3: publicar os commits novos e observar o CI remoto;
+depois decidir o merge para `main`.

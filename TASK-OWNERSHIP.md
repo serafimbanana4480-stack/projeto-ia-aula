@@ -8,7 +8,8 @@ autoriza reescrever trabalho de outro agente.
 | Worktree | Branch / HEAD | Estado |
 |---|---|---|
 | `Desktop/projeto-ia-aula` | `feat/ia-aula-platform` @ `6ee567f` | Agente IA AULA; trabalho não commitado |
-| `Desktop/projeto-ia-aula-integration` | `feat/integration-platform` @ `6ee567f` | Este agente (integração/Git/MCP/CI) |
+| `Desktop/projeto-ia-aula-integration` | `feat/integration-platform` @ `64aaef6` | Este agente (integração/Git/MCP/CI) |
+| `Desktop/projeto-ia-aula-maincheck` | detached @ `07efe75` | Worktree temporária de medição; remover no fim |
 | `Desktop/projeto-ia-aula-frente-a` | `feature/llm-platform-frente-a` @ `8e4a422` | Agente LLM; limpo |
 | `Desktop/projeto-ia-aula-frente-b` | `feature/bots-frente-b` @ `d697a7a` | Snapshot Frente B; limpo |
 | `Desktop/projeto-ia-aula-ui-b` | `feature/bots-ui-overview-b` @ `e79112e` | Snapshot UI B; limpo |
@@ -46,7 +47,11 @@ autoriza reescrever trabalho de outro agente.
 - Alterações desta ronda: `backend/mcp/store.py`, `backend/mcp/runtime.py`,
   `backend/orchestrator/routes/mcp.py`, testes `backend/tests/mcp/`,
   `frontend/lib/api.ts`, `frontend/components/mcp/MCPWizard.tsx`,
-  `backend/tests/skills/test_skills_api_defects.py`, `.github/workflows/ci.yml`.
+  `backend/tests/skills/test_skills_api_defects.py`,
+  `backend/observability/workflow_tracker.py`,
+  `backend/tests/middleware/test_deny_by_default_contracts.py`,
+  `.github/workflows/ci.yml`, `nexus-ide/pyproject.toml`,
+  `nexus-ide/tools/ci/quality_baseline.json`, `.gitignore`.
 - Não editar ficheiros da área do Agente 1 sem handoff; as correções F-01/F-02
   pertencem ao dono da área.
 
