@@ -10,7 +10,8 @@ executado e verificado do que ficou pendente.
 - Raiz: `C:\Users\rodri\Desktop\projeto-ia-aula`.
 - Branch de integração: `feat/integration-platform` (worktree
   `Desktop/projeto-ia-aula-integration`), publicada no remoto.
-- `main` publicada em `da817d6` (fast-forward; sem force push).
+- `main` publicada em `fec210f`; CI run `47491943003` terminou **23/23 jobs
+  success** (2026-12-05 07:01–07:25 UTC). Fast-forward; sem force push.
 - `main` local foi reconciliada com `origin/main`; backup
   `backup/main-pre-reconcile-00da80e`.
 - 171 journals `data/runs/*.jsonl` e `nexus-ide/roles_result2.jsonl` deixaram
@@ -77,6 +78,7 @@ executado e verificado do que ficou pendente.
 | `pytest security_hardening_* core/test_workspace_security` | 401 passed, 6 skipped |
 | `pytest backend/tests/integration -m "not soak"` | 114 passed, 4 skipped |
 | `pytest backend/tests/observability` | 70 passed |
+| CI completo (main) | run `47491943003` @ `fec210f`: **23/23 jobs success** |
 | Frontend `pnpm run type-check` / `test` / `build` | OK / 1312 passed / 38 rotas |
 | Ratchet (branch) | ruff 141/141, mypy 2037/2037 |
 | Ratchet (main) | ruff 137/137, mypy 2165/2165 |
@@ -103,13 +105,16 @@ executado e verificado do que ficou pendente.
 | G13 Persistência/recuperação | PARTIAL | migration, import atómico, resume tests; reinício real pendente |
 | G14 Segurança | FAIL | F-02/F-05 da revisão IA AULA continuam abertos na branch ativa |
 | G15 Performance | NOT TESTED | sem medições |
-| G16 Testes | PARTIAL | suites alvo verdes; suite completa não concluída |
+| G16 Testes | PASS | CI 23/23 verde (todos os shards, orchestrator, runtime, security, integration) |
 | G17 Build produção | PASS | `next build` OK |
-| G18 CI/CD | PARTIAL | ratchet/schema/frontend verdes; integração/orchestrator em estabilização |
+| G18 CI/CD | PASS | pipeline completo verde em `fec210f` (run 47491943003) |
 | G19 Documentação | PASS | coordenação + este relatório |
 | G20 GitHub | PARTIAL | main e branch publicadas; falta merge final da plataforma |
 
 ## 5. Pendências e bloqueios
+
+O pipeline está verde; as pendências abaixo são de integração de produto, não
+de CI.
 
 1. A plataforma IA AULA tem trabalho não commitado na branch ativa
    (`feat/ia-aula-platform`, último commit `141019d`). A integração final

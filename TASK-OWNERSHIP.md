@@ -8,7 +8,7 @@ autoriza reescrever trabalho de outro agente.
 | Worktree | Branch / HEAD | Estado |
 |---|---|---|
 | `Desktop/projeto-ia-aula` | `feat/ia-aula-platform` @ `6ee567f` | Agente IA AULA; trabalho não commitado |
-| `Desktop/projeto-ia-aula-integration` | `feat/integration-platform` @ `5546cc7` | Este agente (integração/Git/MCP/CI) |
+| `Desktop/projeto-ia-aula-integration` | `feat/integration-platform` @ `4588b8d` | Este agente (integração/Git/MCP/CI) |
 | `Desktop/projeto-ia-aula-maincheck` | detached @ `07efe75` | Worktree temporária de medição; remover no fim |
 | `Desktop/projeto-ia-aula-frente-a` | `feature/llm-platform-frente-a` @ `8e4a422` | Agente LLM; limpo |
 | `Desktop/projeto-ia-aula-frente-b` | `feature/bots-frente-b` @ `d697a7a` | Snapshot Frente B; limpo |

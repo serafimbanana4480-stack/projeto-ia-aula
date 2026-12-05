@@ -66,7 +66,17 @@ sem conflitos. Ambientes `uv sync --frozen --all-extras` reproduzidos nas duas
 worktrees. Branch: 34 MCP + 22 skills + 98 API/middleware verdes; ratchet
 141/2031. Baseline próprio commitado.
 
+**07:25 — Integração (main).** Pipeline completo verde: run `47491943003` em
+`fec210f`, **23/23 jobs success** (lint, ratchet, schema, unit shards,
+orchestrator, runtime, security, integration, frontend, build, mission/recovery).
+Corrigidas as últimas causas: envelope SSE legacy, contexto de grupo por ronda,
+boundary de `/bin` no shell Linux, skip do pool sem imagem, timing de watchdog,
+provider multi-LLM opt-in e contrato de prompts.
+
+**07:30 — Integração.** Branch `feat/integration-platform` = `4588b8d` (main
+`fec210f` merged). Relatório em `docs/auditorias/INTEGRATION-2026-12-05.md`.
+
 **Pendente.** Agente 1: commitar a plataforma IA AULA ou publicar uma branch
-estável; a integração final depende do handoff e dos gates G10/G14. Agente 3:
-fechar a falha `integration` da main, terminar a suite orchestrator completa e
-publicar a branch de integração atualizada.
+estável; a integração final depende do handoff e dos gates G10/G14 (F-02/F-05
+continuam abertos). Agente 3: acompanhar o CI da branch/PR final e fazer o merge
+autorizado quando o trabalho IA AULA estabilizar.

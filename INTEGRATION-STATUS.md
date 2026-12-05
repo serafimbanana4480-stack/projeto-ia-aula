@@ -1,6 +1,6 @@
 # INTEGRATION-STATUS — NEXUS IDE
 
-Atualizado: 2026-12-05 05:15 (worktree `feat/integration-platform`).
+Atualizado: 2026-12-05 07:30 (worktree `feat/integration-platform`).
 
 ## Evidência desta ronda
 
@@ -23,11 +23,13 @@ Atualizado: 2026-12-05 05:15 (worktree `feat/integration-platform`).
 | Secret scan | 2023 ficheiros | 0 segredos reais; 14 fixtures; 0 >5 MB |
 | MCP real stdio | FastMCP + runtime | `echo` → `ECHO:NEXUS_OK`; `add` → `42` |
 | LM Studio real (`:1235`) | provider | completion `NEXUS_OK`; streaming `STREAM_OK`; tool call real |
+| **CI completo (main)** | run `47491943003` @ `fec210f` | **23/23 jobs success** (lint, ratchet, schema, unit shards, orchestrator, runtime, security, integration, frontend, build, mission/recovery) |
 
 ## Estado publicado
 
-- `main` = `da817d6` (CI com annotations de pytest para diagnóstico).
-- `feat/integration-platform` = `3205fbf` (main `220baf0` merged).
+- `main` = `fec210f`; CI run `47491943003` **23/23 success** (2026-12-05
+  07:01–07:25 UTC).
+- `feat/integration-platform` = `4588b8d` (main `fec210f` merged).
 - O teste de autonomia de 20 min foi marcado `soak`: sai do gate por push e
   continua no soak semanal/full suite.
 - O subprocesso dos testes de integração usa `sys.executable` (Linux/Windows).
@@ -51,9 +53,9 @@ Atualizado: 2026-12-05 05:15 (worktree `feat/integration-platform`).
 | G13 Persistência/recuperação | PARTIAL | migration 011, import atómico, resume; reinício real pendente |
 | G14 Segurança | FAIL | F-02/F-05 abertos na branch IA AULA; F-01 corrigido na main |
 | G15 Performance | NOT TESTED | sem medições |
-| G16 Testes | PARTIAL | shards verdes localmente; CI Linux em confirmação |
+| G16 Testes | PASS | CI 23/23 verde: unit shards, orchestrator, runtime, security, integration, frontend/build |
 | G17 Build produção | PASS | `next build` OK |
-| G18 CI/CD | PARTIAL | frontend/ratchet/schema verdes; restantes jobs em diagnóstico |
+| G18 CI/CD | PASS | pipeline completo verde em `fec210f` (run 47491943003) |
 | G19 Documentação | PASS | coordenação + relatório de integração |
 | G20 GitHub | PARTIAL | main/branch publicadas; merge final pendente |
 
