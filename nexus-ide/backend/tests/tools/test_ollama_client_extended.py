@@ -231,8 +231,12 @@ class TestRetryConstants:
         assert httpx.TimeoutException in _RETRYABLE_EXCEPTIONS
 
     def test_backoff_delays_exist(self) -> None:
-        from backend.tools.ollama_client import _BACKOFF_DELAYS
-        assert _BACKOFF_DELAYS == (15.0,) * 9
+        from backend.tools.ollama_client import (
+            CHAT_MAX_ATTEMPTS,
+            CHAT_RETRY_DELAY_SECONDS,
+            _BACKOFF_DELAYS,
+        )
+        assert _BACKOFF_DELAYS == (CHAT_RETRY_DELAY_SECONDS,) * (CHAT_MAX_ATTEMPTS - 1)
 
 
 class TestPrepareDirectAnswerMessages:
