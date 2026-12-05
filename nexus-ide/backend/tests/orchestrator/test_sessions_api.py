@@ -108,6 +108,7 @@ def test_tool_retry_requires_session_bound_one_time_confirmation(client, tmp_pat
             "tool_name": "write_file_absolute",
             "args": args,
             "session_id": session_id,
+            "project_path": str(tmp_path),
             "confirmed": True,
         },
         headers=AUTH,
@@ -140,6 +141,7 @@ def test_tool_retry_requires_session_bound_one_time_confirmation(client, tmp_pat
             "tool_name": "write_file_absolute",
             "args": changed_args,
             "session_id": session_id,
+            "project_path": str(tmp_path),
             "confirmation_id": confirmation_id,
         },
         headers=AUTH,
@@ -153,6 +155,7 @@ def test_tool_retry_requires_session_bound_one_time_confirmation(client, tmp_pat
             "tool_name": "write_file_absolute",
             "args": args,
             "session_id": session_id,
+            "project_path": str(tmp_path),
             "confirmation_id": confirmation_id,
         },
         headers=AUTH,
@@ -204,6 +207,12 @@ def test_learned_skills_are_scoped_to_their_owner(client, tmp_path, monkeypatch)
     assert created.status_code == 200, created.text
     skill_id = created.json()["id"]
     assert client.get("/api/skills", headers=AUTH).json()["count"] == 1
+    promoted = client.post(
+        f"/api/skills/{skill_id}/promote",
+        json={"reason": "owner verified the routine", "confidence": 0.9},
+        headers=AUTH,
+    )
+    assert promoted.status_code == 200, promoted.text
     assert select_skills(
         "private audit", tmp_path, include_memory=True, user_id="test"
     )["skills"][0]["name"] == "Private audit routine"
@@ -216,7 +225,9 @@ def test_learned_skills_are_scoped_to_their_owner(client, tmp_path, monkeypatch)
         json={"record_use": True, "success": False},
         headers=AUTH,
     ).status_code == 404
-    assert client.delete(f"/api/skills/{skill_id}", headers=AUTH).json()["status"] == "not_found"
+    # Unknown and foreign-owner ids are indistinguishable: 404, not a 200
+    # envelope that would confirm the id exists.
+    assert client.delete(f"/api/skills/{skill_id}", headers=AUTH).status_code == 404
     assert select_skills(
         "private audit", tmp_path, include_memory=True, user_id="other"
     )["skills"] == []
