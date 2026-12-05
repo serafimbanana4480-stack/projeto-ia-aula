@@ -55,7 +55,9 @@ async def test_dependent_task_never_starts_before_its_dependency_completes() -> 
 
     assert report.start_order == ["B", "A"]
     assert timeline.index(("end", "B")) < timeline.index(("start", "A"))
-    assert a.started_at > b.completed_at
+    # The timeline is the ordering contract. The timestamps can share one
+    # coarse clock tick when A is scheduled immediately after B finishes.
+    assert a.started_at >= b.completed_at
     assert all(task.status is RuntimeTaskStatus.COMPLETED for task in report.tasks)
 
 
