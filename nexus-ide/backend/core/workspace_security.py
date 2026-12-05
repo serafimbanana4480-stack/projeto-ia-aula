@@ -1370,9 +1370,17 @@ def _validate_shell_command(command: str) -> tuple[bool, str]:
         if re.search(rf"\b{re.escape(word)}\b", cmd_lower):
             return False, f"Dangerous pattern '{word}' is blocked"
 
-    # Blocked system paths in command string
+    # Blocked system paths in the command string, at a path boundary. A plain
+    # substring check blocked every virtualenv interpreter whose path contains
+    # "/bin" (e.g. /opt/hostedtoolcache/Python/3.12/bin/python) and made shell
+    # execution impossible on Linux. The boundary must still block "/bin/sh"
+    # and "C:\Windows\System32".
     for blocked_path in _BLOCKED_SYSTEM_PATHS:
-        if blocked_path.lower() in cmd_lower:
+        boundary = re.compile(
+            rf"(?<![\w.-]){re.escape(blocked_path)}(?=[\\/\s\"']|$)",
+            re.IGNORECASE,
+        )
+        if boundary.search(cmd_str):
             return False, f"Access to system path '{blocked_path}' is blocked"
 
     # Reject an embedded line break outright: cmd.exe / sh treat it as a command

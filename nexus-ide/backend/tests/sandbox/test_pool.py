@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import pytest
 
+from backend.sandbox.executor import SandboxConfig
+from backend.sandbox.pool import PoolConfig, SandboxPool
+
 
 def _docker_available() -> bool:
     """Return True only if the Docker daemon is reachable."""
@@ -21,15 +24,25 @@ def _docker_available() -> bool:
         return False
 
 
-# Skip the entire module when Docker Desktop is not running.
+def _sandbox_image_available() -> bool:
+    """The pool tests need the prebuilt image, not just a running daemon."""
+    try:
+        import docker
+        client = docker.from_env()
+        client.images.get("nexus-sandbox:latest")
+        return True
+    except Exception:
+        return False
+
+
+# Skip when Docker Desktop is not running OR the image has not been built.
 pytestmark = pytest.mark.skipif(
-    not _docker_available(),
-    reason="Docker daemon not available — start Docker Desktop to run pool tests",
+    not _docker_available() or not _sandbox_image_available(),
+    reason=(
+        "Docker pool tests require a running daemon and the nexus-sandbox:latest "
+        "image (docker build -t nexus-sandbox:latest .)"
+    ),
 )
-
-from backend.sandbox.executor import SandboxConfig
-from backend.sandbox.pool import PoolConfig, SandboxPool
-
 
 @pytest.fixture
 def pool_config() -> PoolConfig:

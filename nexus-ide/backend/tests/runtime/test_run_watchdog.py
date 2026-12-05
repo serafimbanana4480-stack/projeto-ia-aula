@@ -567,7 +567,7 @@ async def test_the_loop_survives_a_failing_sweep(coordinator: RunCoordinator) ->
     clock = FakeClock()
     run = _active_run(coordinator)
     _age_heartbeat(coordinator, run.run_id, STALE_AGE)
-    watchdog = _watchdog(coordinator, clock)
+    watchdog = _watchdog(coordinator, clock, interval_seconds=0.01)
 
     class ExplodingCoordinator:
         """A coordinator whose reads fail on the first sweep only."""
