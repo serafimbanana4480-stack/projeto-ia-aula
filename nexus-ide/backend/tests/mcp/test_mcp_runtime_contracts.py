@@ -88,6 +88,21 @@ async def test_send_followed_by_transport_loss_is_never_replayed(isolated_store,
 # ── stderr tail ─────────────────────────────────────────────────────────────
 
 
+def test_session_ttl_is_bounded_and_invalid_values_do_not_break_import(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A typo in NEXUS_MCP_SESSION_TTL must not stop the backend from booting."""
+    for raw in ("not-a-number", "0", "-3", "nan", "inf", " "):
+        monkeypatch.setenv("NEXUS_MCP_SESSION_TTL", raw)
+        assert mcp_runtime._session_ttl_from_env() == 120.0
+
+    monkeypatch.setenv("NEXUS_MCP_SESSION_TTL", "30")
+    assert mcp_runtime._session_ttl_from_env() == 30.0
+
+    monkeypatch.setenv("NEXUS_MCP_SESSION_TTL", "999999")
+    assert mcp_runtime._session_ttl_from_env() == 86_400.0
+
+
 def test_stderr_tail_with_one_line_does_not_raise():
     """One line of stderr must not raise IndexError (it used to)."""
     session = mcp_runtime._PersistentSession(_connector())

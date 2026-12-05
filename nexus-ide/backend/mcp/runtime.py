@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import os
 import tempfile
 import time
@@ -32,7 +33,40 @@ from backend.mcp.validation import (
 
 logger = logging.getLogger(__name__)
 
-SESSION_IDLE_TTL = float(os.environ.get("NEXUS_MCP_SESSION_TTL", "120"))
+_DEFAULT_SESSION_TTL = 120.0
+_MAX_SESSION_TTL = 86_400.0
+
+
+def _session_ttl_from_env() -> float:
+    """Read the idle TTL without letting a typo break module import.
+
+    ``float("abc")`` at import time used to crash the whole backend before a
+    single request was served. Invalid, non-finite, zero and negative values
+    now fall back to the documented default; absurd values are capped.
+    """
+    raw = os.environ.get("NEXUS_MCP_SESSION_TTL", "")
+    if not raw:
+        return _DEFAULT_SESSION_TTL
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        logger.warning(
+            "NEXUS_MCP_SESSION_TTL=%r is not a number; using %.0fs",
+            raw,
+            _DEFAULT_SESSION_TTL,
+        )
+        return _DEFAULT_SESSION_TTL
+    if not math.isfinite(value) or value <= 0:
+        logger.warning(
+            "NEXUS_MCP_SESSION_TTL=%r is not a positive finite value; using %.0fs",
+            raw,
+            _DEFAULT_SESSION_TTL,
+        )
+        return _DEFAULT_SESSION_TTL
+    return min(value, _MAX_SESSION_TTL)
+
+
+SESSION_IDLE_TTL = _session_ttl_from_env()
 _MAX_TIMEOUT = 60.0
 _MAX_TOOL_PAGES = 32
 

@@ -42,6 +42,28 @@ _MAX_ACTIVITY_MEMORY = 500
 _SECRET_MASK = "••••••••"
 _SECRET_CIPHERTEXT_PREFIX = "nexus-fernet:v1:"
 
+# Imported `mcpServers` blocks come from arbitrary third-party configs, so the
+# parser is deliberately bounded and validates the whole block before writing
+# anything. A partial import would leave connectors the user did not ask for.
+_MAX_IMPORT_SERVERS = 50
+_MAX_IMPORT_ARGS = 128
+_MAX_IMPORT_ENV = 64
+_MAX_IMPORT_VALUE = 16_384
+_MAX_IMPORT_NAME = 120
+_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_SUPPORTED_IMPORT_TRANSPORTS = {"stdio", "http", "streamable-http"}
+_IMPORT_ENTRY_FIELDS = {
+    "command", "args", "env", "url", "headers", "type", "description",
+}
+
+
+class MCPImportError(ValueError):
+    """An imported ``mcpServers`` block cannot be stored safely."""
+
+
+class MCPImportConflict(MCPImportError):
+    """An imported connector would collide with an existing name."""
+
 
 def _secret_cipher():
     """Build an at-rest cipher from the configured local NEXUS secret."""
@@ -475,6 +497,217 @@ class MCPConnectorStore:
 
     def get_connector(self, connector_id: str) -> MCPConnector | None:
         return self._connectors.get(connector_id)
+
+    @staticmethod
+    def _import_env(server_name: str, raw: Any) -> dict[str, str]:
+        if raw is None:
+            return {}
+        if not isinstance(raw, dict):
+            raise MCPImportError(f"A entrada {server_name!r} tem 'env' que não é um objeto")
+        if len(raw) > _MAX_IMPORT_ENV:
+            raise MCPImportError(
+                f"A entrada {server_name!r} excede {_MAX_IMPORT_ENV} variáveis de ambiente"
+            )
+        env: dict[str, str] = {}
+        for key, value in raw.items():
+            name = str(key)
+            if not _ENV_NAME_RE.fullmatch(name):
+                raise MCPImportError(
+                    f"A entrada {server_name!r} tem um nome de variável inválido: {name!r}"
+                )
+            if not isinstance(value, str) or len(value) > _MAX_IMPORT_VALUE:
+                raise MCPImportError(
+                    f"A variável {name!r} de {server_name!r} tem de ser texto até "
+                    f"{_MAX_IMPORT_VALUE} caracteres"
+                )
+            env[name] = value
+        return env
+
+    @staticmethod
+    def _import_headers(server_name: str, raw: Any) -> str:
+        """Extract the Bearer token from standard HTTP MCP headers.
+
+        The runtime only knows how to authenticate a remote connector with a
+        Bearer token. Refusing every other header is safer than silently
+        dropping authentication the user believes they configured.
+        """
+        if raw is None:
+            return ""
+        if not isinstance(raw, dict):
+            raise MCPImportError(f"A entrada {server_name!r} tem 'headers' que não é um objeto")
+        headers = {str(key).lower(): value for key, value in raw.items()}
+        unsupported = sorted(set(headers) - {"authorization"})
+        if unsupported:
+            raise MCPImportError(
+                f"A entrada {server_name!r} usa headers não suportados: "
+                f"{', '.join(unsupported)}. Usa Authorization: Bearer <token>."
+            )
+        value = headers.get("authorization")
+        if value is None:
+            return ""
+        if not isinstance(value, str) or not value.lower().startswith("bearer "):
+            raise MCPImportError(
+                f"A entrada {server_name!r} tem de usar 'Authorization: Bearer <token>'"
+            )
+        token = value[7:].strip()
+        if not token or len(token) > _MAX_IMPORT_VALUE:
+            raise MCPImportError(f"A entrada {server_name!r} tem um token Bearer vazio ou inválido")
+        return token
+
+    @staticmethod
+    def _import_has_secret(entry: dict[str, Any]) -> bool:
+        return any(
+            _looks_secret(name) and value for name, value in entry["env"].items()
+        )
+
+    def import_connectors(
+        self, mcp_servers: Any, *, enabled: bool = False
+    ) -> list[MCPConnector]:
+        """Import a standard ``mcpServers`` block as untested connectors.
+
+        The block is validated in full before the first write. Connectors are
+        created disabled by default: importing a config must not start a
+        process or trust a remote server until an administrator tests and
+        enables it.
+        """
+        if not isinstance(mcp_servers, dict) or not mcp_servers:
+            raise MCPImportError(
+                "O bloco 'mcpServers' tem de ser um objeto com pelo menos um servidor"
+            )
+        if len(mcp_servers) > _MAX_IMPORT_SERVERS:
+            raise MCPImportError(
+                f"Demasiados servidores numa importação: máximo {_MAX_IMPORT_SERVERS}"
+            )
+        existing = {connector.name.casefold() for connector in self._connectors.values()}
+        prepared: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for raw_name, raw_entry in mcp_servers.items():
+            name = str(raw_name).strip()
+            if not name or len(name) > _MAX_IMPORT_NAME or any(ord(char) < 32 for char in name):
+                raise MCPImportError(f"Nome de servidor inválido: {raw_name!r}")
+            folded = name.casefold()
+            if folded in existing or folded in seen:
+                raise MCPImportConflict(f"Já existe um connector com o nome {name!r}")
+            seen.add(folded)
+            if not isinstance(raw_entry, dict):
+                raise MCPImportError(f"A entrada {name!r} tem de ser um objeto")
+            unsupported = sorted(set(raw_entry) - _IMPORT_ENTRY_FIELDS)
+            if unsupported:
+                raise MCPImportError(
+                    f"A entrada {name!r} tem campos não suportados: {', '.join(unsupported)}"
+                )
+            declared_transport = raw_entry.get("type")
+            if declared_transport is not None and str(declared_transport) not in (
+                _SUPPORTED_IMPORT_TRANSPORTS
+            ):
+                raise MCPImportError(
+                    f"A entrada {name!r} usa um transporte não suportado: "
+                    f"{declared_transport!r}"
+                )
+            command = raw_entry.get("command")
+            url = raw_entry.get("url")
+            if (command is None) == (url is None):
+                raise MCPImportError(
+                    f"A entrada {name!r} precisa de 'command' ou 'url' (não ambos)"
+                )
+            env = self._import_env(name, raw_entry.get("env"))
+            description = raw_entry.get("description") or ""
+            if not isinstance(description, str) or len(description) > 500:
+                raise MCPImportError(
+                    f"A descrição de {name!r} tem de ser texto até 500 caracteres"
+                )
+            if url is not None:
+                if raw_entry.get("args") not in (None, []):
+                    raise MCPImportError(
+                        f"A entrada {name!r} é remota e não pode declarar 'args'"
+                    )
+                token = self._import_headers(name, raw_entry.get("headers"))
+                if token:
+                    if env.get("AUTH_TOKEN"):
+                        raise MCPImportError(
+                            f"A entrada {name!r} define o token duas vezes "
+                            "(headers e AUTH_TOKEN)"
+                        )
+                    env["AUTH_TOKEN"] = token
+                try:
+                    remote_url = validate_remote_url(str(url))
+                except ValueError as exc:
+                    raise MCPImportError(f"URL de {name!r} inválida: {exc}") from exc
+                prepared.append(
+                    {
+                        "name": name,
+                        "description": description,
+                        "transport": "http",
+                        "command": "",
+                        "args": [],
+                        "env": env,
+                        "url": remote_url,
+                    }
+                )
+                continue
+            if raw_entry.get("headers") is not None:
+                raise MCPImportError(
+                    f"A entrada {name!r} é stdio e não pode declarar 'headers'"
+                )
+            if not isinstance(command, str) or not command.strip() or len(command) > 1_000:
+                raise MCPImportError(f"O comando de {name!r} tem de ser texto não vazio")
+            raw_args = raw_entry.get("args") or []
+            if not isinstance(raw_args, list) or len(raw_args) > _MAX_IMPORT_ARGS:
+                raise MCPImportError(
+                    f"A entrada {name!r} excede {_MAX_IMPORT_ARGS} argumentos"
+                )
+            args: list[str] = []
+            for argument in raw_args:
+                if not isinstance(argument, str) or len(argument) > _MAX_IMPORT_VALUE:
+                    raise MCPImportError(
+                        f"A entrada {name!r} tem um argumento que não é texto válido"
+                    )
+                args.append(argument)
+            prepared.append(
+                {
+                    "name": name,
+                    "description": description,
+                    "transport": "stdio",
+                    "command": command.strip(),
+                    "args": args,
+                    "env": env,
+                    "url": "",
+                }
+            )
+        if any(self._import_has_secret(entry) for entry in prepared) and _secret_cipher() is None:
+            raise MCPImportError(
+                "Define NEXUS_MCP_ENCRYPTION_KEY (ou um SECRET_KEY próprio) antes de "
+                "importar credenciais MCP: o store recusa gravá-las em claro"
+            )
+        created: list[MCPConnector] = []
+        for entry in prepared:
+            connector = MCPConnector(
+                id=f"mcp_{uuid.uuid4().hex[:12]}",
+                name=entry["name"],
+                template_id="http-remote" if entry["transport"] == "http" else "custom",
+                description=entry["description"],
+                transport=entry["transport"],
+                command=entry["command"],
+                args=entry["args"],
+                env=entry["env"],
+                url=entry["url"],
+                enabled=enabled,
+            )
+            self._connectors[connector.id] = connector
+            created.append(connector)
+            self.record_activity(
+                connector_id=connector.id,
+                connector_name=connector.name,
+                tool="Import MCP",
+                kind="connector_created",
+                source="import",
+                status="warning",
+                detail="Configuração importada · falta validar a ligação MCP",
+                result_shape=connector.transport,
+            )
+        self._save()
+        logger.info("Imported %d MCP connector(s)", len(created))
+        return created
 
     def create_connector(
         self,

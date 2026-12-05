@@ -13,9 +13,9 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from backend.mcp.store import mcp_store
+from backend.mcp.store import MCPImportConflict, MCPImportError, mcp_store
 from backend.mcp.templates import list_templates
 from backend.middleware.auth import require_admin, require_auth
 
@@ -41,6 +41,15 @@ class MCPBuildRequest(BaseModel):
     description: str = Field(min_length=8, max_length=4_000)
     base_url: str = Field(min_length=8, max_length=500)
     auth_secret: str | None = Field(default=None, max_length=4_096)
+
+
+class MCPImportRequest(BaseModel):
+    """A standard ``mcpServers`` block, as exported by Claude Desktop et al."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    mcp_servers: dict[str, Any] = Field(alias="mcpServers", min_length=1)
+    enabled: bool = False
 
 
 @router.get("/templates")
@@ -128,6 +137,30 @@ async def build_mcp(
         ) from exc
 
 
+@router.post("/import")
+async def import_connectors(
+    req: MCPImportRequest,
+    _user: dict = Depends(require_admin),
+) -> dict[str, Any]:
+    """Import an ``mcpServers`` block without trusting any of its entries.
+
+    The whole block is validated before the first write. Credentials are
+    encrypted by the store; imported connectors stay disabled until an
+    administrator tests and enables them.
+    """
+    try:
+        created = mcp_store.import_connectors(req.mcp_servers, enabled=req.enabled)
+    except MCPImportConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except MCPImportError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "imported": [connector.to_public_dict() for connector in created],
+        "count": len(created),
+        "enabled": req.enabled,
+    }
+
+
 @router.post("/connectors")
 async def create_connector(
     req: CreateConnectorRequest,
@@ -193,6 +226,28 @@ async def test_connector(connector_id: str, _user: dict = Depends(require_admin)
         raise HTTPException(status_code=404, detail="Connector not found")
     result = await mcp_store.test_connector(connector_id)
     return result
+
+
+@router.post("/connectors/{connector_id}/reconnect")
+async def reconnect_connector(
+    connector_id: str,
+    _user: dict = Depends(require_admin),
+) -> dict[str, Any]:
+    """Drop the cached MCP session and prove a new handshake works.
+
+    ``/test`` reuses a live session on purpose (it is a health check). This
+    endpoint is the explicit recovery action: a wedged child process or a
+    stale HTTP session is closed first, then a real initialize + tools/list
+    runs against a fresh connection.
+    """
+    connector = mcp_store.get_connector(connector_id)
+    if not connector:
+        raise HTTPException(status_code=404, detail="Connector not found")
+    from backend.mcp.runtime import close_session
+
+    await close_session(connector_id)
+    result = await mcp_store.test_connector(connector_id)
+    return {**result, "reconnected": True}
 
 
 @router.get("/connectors/{connector_id}/export")
