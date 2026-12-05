@@ -125,6 +125,15 @@ _BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-~+/=]{8,}")
 _SECRET_HINT_RE = re.compile(
     r"(?i)secret|passw|credential|token|api[-_ ]?key|apikey|authorization|bearer|cookie"
     r"|sk-|sk-or|eyj|AIza|ghp_|github_pat|glpat|gsk_|xai-|hf_|akia"
+    r"|[?&](?:key|token|secret|auth)="
+)
+
+#: Credentials in URL query strings (Gemini uses ``?key=``). The generic
+#: key=value parser deliberately does not treat a bare ``key`` as a secret
+#: because cache keys and key ids are useful log data; in a URL query it is
+#: always a credential-shaped field.
+_URL_SECRET_RE = re.compile(
+    r"(?i)([?&](?:key|api_key|access_token|auth|secret|token)=)[^&\s#]+"
 )
 
 #: Values shorter than this are never a credential (avoids masking "5" or "ok").
@@ -189,6 +198,8 @@ def redact_text(text: str) -> str:
     """
     if not text or not _SECRET_HINT_RE.search(text):
         return text
+
+    text = _URL_SECRET_RE.sub(lambda match: f"{match.group(1)}{REDACTION}", text)
 
     def _auth(match: re.Match[str]) -> str:
         if not _looks_like_secret(match.group("value")):

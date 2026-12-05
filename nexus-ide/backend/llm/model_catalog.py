@@ -692,7 +692,9 @@ def _explain_http_error(provider: str, exc: httpx.HTTPStatusError) -> str:
     if code in (401, 403):
         return "Chave API inválida ou sem permissões."
     if code == 404:
-        return f"Endpoint não encontrado ({exc.request.url}). Verifica o base URL."
+        # Never echo the query string: Gemini carries the API key in ``?key=``.
+        safe_url = str(exc.request.url).split("?", 1)[0]
+        return f"Endpoint não encontrado ({safe_url}). Verifica o base URL."
     if code == 429:
         return "Rate limit atingido. Tenta novamente dentro de um minuto."
     if code >= 500:
