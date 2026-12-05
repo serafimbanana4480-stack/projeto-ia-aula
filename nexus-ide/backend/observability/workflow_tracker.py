@@ -113,12 +113,25 @@ class WorkflowTracker:
     def __init__(self) -> None:
         self._workflows: dict[str, Workflow] = {}
         self._active: dict[str, str] = {}  # story_id -> workflow_id
+        self._last_created_at = 0.0
 
     def create_workflow(self, story_id: str, goal: str, metadata: dict[str, Any] | None = None) -> Workflow:
-        """Create a new workflow."""
+        """Create a new workflow with a strictly increasing creation time.
+
+        Windows can resolve ``time.time()`` coarsely enough that two workflows
+        created back-to-back share a timestamp. The task list sorts by that
+        timestamp, so equal values used to return the older workflow first and
+        break pagination. Keep the public seconds-based field, but never let a
+        new workflow sort before one that already exists.
+        """
+        created_at = time.time()
+        if created_at <= self._last_created_at:
+            created_at = self._last_created_at + 1e-6
+        self._last_created_at = created_at
         workflow = Workflow(
             story_id=story_id,
             goal=goal,
+            created_at=created_at,
             metadata=metadata or {},
         )
         self._workflows[workflow.workflow_id] = workflow
