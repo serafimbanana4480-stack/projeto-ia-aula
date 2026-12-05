@@ -201,7 +201,7 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           if [ -f ratchet.log ]; then
-            head -20 ratchet.log | while IFS= read -r line; do
+            head -80 ratchet.log | while IFS= read -r line; do
               echo "::error title=Quality ratchet::$line"
             done
           fi
