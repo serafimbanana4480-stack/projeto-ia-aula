@@ -211,40 +211,50 @@ async def _stamp_legacy_stream(
     """
     run_id = str(fallback_run_id or "")
     seq = 0
-    async for frame in frames:
-        if not _is_sse_frame(frame):
-            yield frame
-            continue
-        try:
-            decoded = json.loads(frame[len("data: ") :])
-        except (TypeError, ValueError):
-            yield frame
-            continue
-        if not isinstance(decoded, dict):
-            yield frame
-            continue
-        payload: dict[str, Any] = decoded
-        raw_data = payload.get("data")
-        data: dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
-        raw_routing = payload.get("routing")
-        routing: dict[str, Any] = raw_routing if isinstance(raw_routing, dict) else {}
-        current = str(payload.get("run_id") or data.get("run_id") or routing.get("run_id") or run_id)
-        if not current:
-            yield frame
-            continue
-        run_id = current
-        existing_seq = payload.get("seq")
-        if isinstance(existing_seq, int):
-            seq = max(seq, existing_seq)
-        seq += 1
-        payload["run_id"] = current
-        if payload.get("seq") is None:
-            payload["seq"] = seq
-        payload.setdefault("event_id", f"{current}-legacy-{seq}")
-        data.setdefault("run_id", current)
-        data.setdefault("seq", payload["seq"])
-        payload["data"] = data
-        yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+    try:
+        async for frame in frames:
+            if not _is_sse_frame(frame):
+                yield frame
+                continue
+            try:
+                decoded = json.loads(frame[len("data: ") :])
+            except (TypeError, ValueError):
+                yield frame
+                continue
+            if not isinstance(decoded, dict):
+                yield frame
+                continue
+            payload: dict[str, Any] = decoded
+            raw_data = payload.get("data")
+            data: dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
+            raw_routing = payload.get("routing")
+            routing: dict[str, Any] = raw_routing if isinstance(raw_routing, dict) else {}
+            current = str(
+                payload.get("run_id") or data.get("run_id") or routing.get("run_id") or run_id
+            )
+            if not current:
+                yield frame
+                continue
+            run_id = current
+            existing_seq = payload.get("seq")
+            if isinstance(existing_seq, int):
+                seq = max(seq, existing_seq)
+            seq += 1
+            payload["run_id"] = current
+            if payload.get("seq") is None:
+                payload["seq"] = seq
+            payload.setdefault("event_id", f"{current}-legacy-{seq}")
+            data.setdefault("run_id", current)
+            data.setdefault("seq", payload["seq"])
+            payload["data"] = data
+            yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+    finally:
+        # Closing the SSE response must close the legacy generator it wraps;
+        # an abandoned ``async for`` does not guarantee that for async
+        # generators, and the cancellation test observes this exact event.
+        close = getattr(frames, "aclose", None)
+        if close is not None:
+            await close()
 
 
 #: Tool arguments that select the filesystem root of an operation. They are
