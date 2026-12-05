@@ -196,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [tools, agents, knowledge, models, config, contracts, observability, cache]
+        dir: [tools, agents, knowledge, models, config, contracts, observability, cache, mcp]
     steps:
       - uses: actions/checkout@v4
 
@@ -249,7 +249,7 @@ jobs:
         # match pytest's test_*.py default and are run explicitly by the
         # security and mission-smoke jobs).
         chunk:
-          - "backend/tests/api backend/tests/core backend/tests/middleware backend/tests/mocks backend/tests/persistence backend/tests/lint"
+          - "backend/tests/api backend/tests/core backend/tests/middleware backend/tests/mocks backend/tests/persistence backend/tests/lint backend/tests/auth backend/tests/skills backend/tests/tasks"
           - "backend/tests/llm backend/tests/pipeline backend/tests/swarm backend/tests/evolution"
           - "backend/tests/experience backend/tests/infrastructure backend/tests/sandbox backend/tests/stress backend/tests/test_cache backend/tests/test_token backend/tests/test_*.py"
     steps:
