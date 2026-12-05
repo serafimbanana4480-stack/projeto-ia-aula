@@ -60,6 +60,28 @@ class TestArgvExecution:
                 argv_for_validated_shell_command(command)
 
 
+class TestSystemPathBoundary:
+    def test_interpreter_inside_bin_directory_is_allowed(self) -> None:
+        """A venv/toolcache interpreter below a ``bin`` directory is normal.
+
+        The old substring check blocked /opt/hostedtoolcache/Python/.../bin/
+        python, which is exactly the interpreter CI uses.
+        """
+        command = "/opt/hostedtoolcache/Python/3.12.0/bin/python /tmp/script.py"
+        is_safe, reason = _validate_shell_command(command)
+        assert is_safe, reason
+
+    def test_root_bin_is_still_blocked(self) -> None:
+        is_safe, reason = _validate_shell_command("/bin/sh /tmp/script.py")
+        assert not is_safe
+        assert "system path" in reason.lower()
+
+    def test_windows_system_root_is_still_blocked(self) -> None:
+        is_safe, reason = _validate_shell_command(r'C:\Windows\System32\cmd.exe /c dir')
+        assert not is_safe
+        assert "system path" in reason.lower()
+
+
 class TestPipeBypass:
     """Every segment after ``|`` must be validated."""
 
