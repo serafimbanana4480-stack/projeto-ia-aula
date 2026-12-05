@@ -53,13 +53,13 @@ class MCPImportRequest(BaseModel):
 
 
 @router.get("/templates")
-async def get_templates(_user: dict = Depends(require_auth)) -> dict[str, Any]:
+async def get_templates(_user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
     """List the built-in MCP server templates (the wizard's gallery)."""
     return {"templates": list_templates()}
 
 
 @router.get("/templates/{template_id}")
-async def get_template_detail(template_id: str, _user: dict = Depends(require_auth)) -> dict[str, Any]:
+async def get_template_detail(template_id: str, _user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
     from backend.mcp.templates import get_template
 
     template = get_template(template_id)
@@ -69,7 +69,7 @@ async def get_template_detail(template_id: str, _user: dict = Depends(require_au
 
 
 @router.get("/connectors")
-async def list_connectors(_user: dict = Depends(require_auth)) -> dict[str, Any]:
+async def list_connectors(_user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
     return {"connectors": mcp_store.list_connectors(), "summary": mcp_store.health()}
 
 
@@ -77,7 +77,7 @@ async def list_connectors(_user: dict = Depends(require_auth)) -> dict[str, Any]
 async def get_overview(
     limit: int = 100,
     connector_id: str = "",
-    _user: dict = Depends(require_auth),
+    _user: dict[str, Any] = Depends(require_auth),
 ) -> dict[str, Any]:
     """Return the operational view used by the MCP Control Center.
 
@@ -99,7 +99,7 @@ async def get_overview(
 async def build_mcp(
     req: MCPBuildRequest,
     request: Request,
-    _user: dict = Depends(require_admin),
+    _user: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     """Generate, validate, and register a declarative REST MCP."""
     # The builder imports the MCP SDK, so it can be unavailable in a broken
@@ -140,7 +140,7 @@ async def build_mcp(
 @router.post("/import")
 async def import_connectors(
     req: MCPImportRequest,
-    _user: dict = Depends(require_admin),
+    _user: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     """Import an ``mcpServers`` block without trusting any of its entries.
 
@@ -164,7 +164,7 @@ async def import_connectors(
 @router.post("/connectors")
 async def create_connector(
     req: CreateConnectorRequest,
-    _user: dict = Depends(require_admin),
+    _user: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     try:
         connector = mcp_store.create_connector(
@@ -179,7 +179,7 @@ async def create_connector(
 
 
 @router.get("/connectors/{connector_id}")
-async def get_connector(connector_id: str, _user: dict = Depends(require_auth)) -> dict[str, Any]:
+async def get_connector(connector_id: str, _user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
     connector = mcp_store.get_connector(connector_id)
     if not connector:
         raise HTTPException(status_code=404, detail="Connector not found")
@@ -190,7 +190,7 @@ async def get_connector(connector_id: str, _user: dict = Depends(require_auth)) 
 async def update_connector(
     connector_id: str,
     req: UpdateConnectorRequest,
-    _user: dict = Depends(require_admin),
+    _user: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     updates = {k: v for k, v in req.model_dump().items() if v is not None}
     readonly_permissions = updates.pop("approved_readonly_tools", None)
@@ -212,7 +212,7 @@ async def update_connector(
 
 
 @router.delete("/connectors/{connector_id}")
-async def delete_connector(connector_id: str, _user: dict = Depends(require_admin)) -> dict[str, Any]:
+async def delete_connector(connector_id: str, _user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     ok = mcp_store.delete_connector(connector_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Connector not found")
@@ -220,7 +220,7 @@ async def delete_connector(connector_id: str, _user: dict = Depends(require_admi
 
 
 @router.post("/connectors/{connector_id}/test")
-async def test_connector(connector_id: str, _user: dict = Depends(require_admin)) -> dict[str, Any]:
+async def test_connector(connector_id: str, _user: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     connector = mcp_store.get_connector(connector_id)
     if not connector:
         raise HTTPException(status_code=404, detail="Connector not found")
@@ -231,7 +231,7 @@ async def test_connector(connector_id: str, _user: dict = Depends(require_admin)
 @router.post("/connectors/{connector_id}/reconnect")
 async def reconnect_connector(
     connector_id: str,
-    _user: dict = Depends(require_admin),
+    _user: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     """Drop the cached MCP session and prove a new handshake works.
 
@@ -251,7 +251,7 @@ async def reconnect_connector(
 
 
 @router.get("/connectors/{connector_id}/export")
-async def export_connector(connector_id: str, _user: dict = Depends(require_auth)) -> dict[str, Any]:
+async def export_connector(connector_id: str, _user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
     exported = mcp_store.export_connector(connector_id)
     if exported is None:
         raise HTTPException(status_code=404, detail="Connector not found")
@@ -259,6 +259,6 @@ async def export_connector(connector_id: str, _user: dict = Depends(require_auth
 
 
 @router.get("/export")
-async def export_all(_user: dict = Depends(require_auth)) -> dict[str, Any]:
+async def export_all(_user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any]:
     """Export every enabled connector as one `mcpServers` JSON block."""
     return mcp_store.export_all()

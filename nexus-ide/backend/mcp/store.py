@@ -65,7 +65,7 @@ class MCPImportConflict(MCPImportError):
     """An imported connector would collide with an existing name."""
 
 
-def _secret_cipher():
+def _secret_cipher() -> Any | None:
     """Build an at-rest cipher from the configured local NEXUS secret."""
     try:
         from cryptography.fernet import Fernet
@@ -73,17 +73,15 @@ def _secret_cipher():
         from backend.config.settings import get_settings
 
         settings = get_settings()
-        material = (
-            os.environ.get("NEXUS_MCP_ENCRYPTION_KEY")
-            or getattr(settings, "secret_key", "")
-        ).strip()
+        configured = os.environ.get("NEXUS_MCP_ENCRYPTION_KEY")
+        material = str(configured or getattr(settings, "secret_key", "") or "").strip()
         # This public development fallback is unsuitable as an at-rest key:
         # using it would make every installation with default configuration
         # decrypt the same connector credentials.
         if not material or material == "development-secret-key-change-in-production":
             return None
-        key = base64.urlsafe_b64encode(hashlib.sha256(b"nexus-mcp-store-v1:" + material.encode()).digest())
-        return Fernet(key)
+        digest = hashlib.sha256(b"nexus-mcp-store-v1:" + material.encode()).digest()
+        return Fernet(base64.urlsafe_b64encode(digest))
     except Exception:  # pragma: no cover - handled as an unavailable secure store
         logger.exception("MCP credential encryption is unavailable")
         return None
@@ -93,7 +91,7 @@ def _encrypt_secret(value: str) -> str:
     cipher = _secret_cipher()
     if cipher is None:
         raise RuntimeError("Não foi possível proteger credenciais MCP no disco")
-    return _SECRET_CIPHERTEXT_PREFIX + cipher.encrypt(value.encode("utf-8")).decode("ascii")
+    return _SECRET_CIPHERTEXT_PREFIX + str(cipher.encrypt(value.encode("utf-8")).decode("ascii"))
 
 
 def _decrypt_secret(value: str) -> str:
@@ -105,7 +103,7 @@ def _decrypt_secret(value: str) -> str:
         return ""
     try:
         token = value[len(_SECRET_CIPHERTEXT_PREFIX) :].encode("ascii")
-        return cipher.decrypt(token).decode("utf-8")
+        return str(cipher.decrypt(token).decode("utf-8"))
     except Exception:
         logger.error("MCP credential cannot be decrypted; re-enter it in connector settings")
         return ""
