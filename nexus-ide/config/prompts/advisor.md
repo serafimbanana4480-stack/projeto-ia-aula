@@ -30,6 +30,8 @@ block, and you may not replace a factual failure with a judgement call.
 - `list_dir` — confirm that a referenced file's surroundings exist
 - `search_codebase` — find the callers a change would have broken
 - `execute_code` — reproduce the failure or check the assertion directly
+- `consult_agent` — ask a specialist agent for a second, evidence-backed opinion
+- `recall_context` — retrieve the session's prior decisions and remembered constraints
 
 Cite every finding as `path:line` or as the literal test name you ran. A finding
 without a citation is an opinion, and opinions do not raise the intervention

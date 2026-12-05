@@ -376,7 +376,10 @@ class _PersistentSession:
 
     @property
     def expired(self) -> bool:
-        return (time.monotonic() - self.last_used) > SESSION_IDLE_TTL
+        # ``>=`` matters for a zero TTL: a just-created session is already
+        # expired once the configured idle window is zero (tests and an
+        # operator explicitly disabling reuse both rely on this).
+        return (time.monotonic() - self.last_used) >= SESSION_IDLE_TTL
 
     def is_alive(self) -> bool:
         task = self._task

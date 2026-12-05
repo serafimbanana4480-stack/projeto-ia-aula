@@ -14,6 +14,13 @@ Three defects are pinned here:
 from __future__ import annotations
 
 import sqlite3
+
+import pytest
+
+# Alembic/sqlalchemy are deliberately outside uv.lock; the dedicated
+# schema-check job installs them. The unit shard must skip, not fail collection.
+pytest.importorskip("alembic")
+pytest.importorskip("sqlalchemy")
 from pathlib import Path
 
 import pytest

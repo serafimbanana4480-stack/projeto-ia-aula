@@ -35,6 +35,9 @@ def client_with_mocked_ollama(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[TestClient]:
     mock_transport = _install_mock_ollama(["Hello", " ", "NEXUS"])
+    # This suite pins the legacy stream contract (run_id + seq); the PRIMARY
+    # lane has its own contract tests and needs a concrete provider model.
+    monkeypatch.setenv("NEXUS_PRIMARY_ENABLED", "0")
 
     original = OllamaClient.__init__
 

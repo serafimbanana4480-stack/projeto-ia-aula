@@ -79,6 +79,7 @@ DO_NOT_REGISTER_MODULES: dict[str, str] = {
     "confirmations": "in-process confirmation gates used by risky tools",
     "discovery": "tool-catalog rendering for the system prompt",
     "ai_suggestions": "post-processing helpers, no tool surface",
+    "output_stream": "bounded shell-output formatter/redactor, no tool surface",
     # NOTE: ``file_manager`` and ``web_fetcher`` import no tools of their own
     # but were already in the registration tuple before this audit, so they stay
     # there (loading them is harmless and removing them would be a behaviour
