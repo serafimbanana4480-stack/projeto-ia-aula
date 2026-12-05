@@ -259,7 +259,7 @@ jobs:
       - name: pytest backend/tests/${{ matrix.dir }}
         run: |
           cd "$PROJECT_DIR"
-          uv run pytest "backend/tests/${{ matrix.dir }}" -q
+          bash tools/ci/pytest_annotated.sh "backend/tests/${{ matrix.dir }}" -q
 
   unit-backend-misc:
     name: unit · ${{ matrix.chunk }}
@@ -314,7 +314,7 @@ jobs:
       - name: pytest ${{ matrix.chunk }}
         run: |
           cd "$PROJECT_DIR"
-          uv run pytest ${{ matrix.chunk }} -q
+          bash tools/ci/pytest_annotated.sh ${{ matrix.chunk }} -q
 
   security:
     name: security (${{ matrix.os }})
@@ -361,7 +361,7 @@ jobs:
       - name: Security hardening suites
         run: |
           cd "$PROJECT_DIR"
-          uv run pytest backend/tests/security_hardening_*.py backend/tests/core/test_workspace_security.py -q
+          bash tools/ci/pytest_annotated.sh backend/tests/security_hardening_*.py backend/tests/core/test_workspace_security.py -q
 
       # Route/auth contract inventory. FAILS while the file is absent — this
       # is a required gate, deliberately not skipped: a silent skip here is
@@ -471,7 +471,7 @@ jobs:
       - name: pytest backend/tests/orchestrator
         run: |
           cd "$PROJECT_DIR"
-          uv run pytest backend/tests/orchestrator -q
+          bash tools/ci/pytest_annotated.sh backend/tests/orchestrator -q
 
   runtime:
     name: runtime (${{ matrix.os }})
@@ -519,7 +519,7 @@ jobs:
       - name: pytest backend/tests/runtime
         run: |
           cd "$PROJECT_DIR"
-          uv run pytest backend/tests/runtime -q
+          bash tools/ci/pytest_annotated.sh backend/tests/runtime -q
 
   schema-check:
     name: schema-check (schemas.sql vs alembic head)
