@@ -88,6 +88,12 @@ class TestRedaction:
         once = redact_text("openai_api_key=sk-abcdefghijklmnop")
         assert redact_text(once) == once
 
+    def test_url_query_credentials_are_masked(self) -> None:
+        text = "GET https://example.com/v1/models?key=plainSecret123&pageSize=200 404"
+        redacted = redact_text(text)
+        assert "plainSecret123" not in redacted
+        assert "pageSize=200" in redacted, "non-secret query parameters must survive"
+
     def test_provider_token_shapes(self) -> None:
         for token in (
             "sk-ant-api03-AAAABBBBCCCCDDDD",
